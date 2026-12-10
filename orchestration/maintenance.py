@@ -69,6 +69,7 @@ POLICIES = [
     TablePolicy("gold.punctuality_hourly", None, 0, full_rewrite=True),
     TablePolicy("gold.delay_hotspots", None, 0, full_rewrite=True),
     TablePolicy("gold.reactionary_delay", None, 0, full_rewrite=True),
+    TablePolicy("gold.locations", None, 0, full_rewrite=True),
 ]
 
 

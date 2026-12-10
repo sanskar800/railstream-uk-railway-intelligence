@@ -105,6 +105,7 @@ def test_every_written_table_has_a_policy():
         "gold.punctuality_hourly",
         "gold.delay_hotspots",
         "gold.reactionary_delay",
+        "gold.locations",
     }
 
 

@@ -16,6 +16,7 @@ TABLES = [
     "gold.punctuality_hourly",
     "gold.delay_hotspots",
     "gold.reactionary_delay",
+    "gold.locations",
     "bronze.trust_movement",
     "silver.movement_revisions",
     "silver.trust_movement",

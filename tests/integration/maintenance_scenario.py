@@ -12,7 +12,8 @@ bag = DagBag(dag_folder="/opt/airflow/dags")
 assert not bag.import_errors, bag.import_errors
 dag = bag.dags["iceberg_maintenance"]
 order = ["maintain_gold_punctuality_hourly", "maintain_gold_delay_hotspots",
-         "maintain_gold_reactionary_delay", "maintain_bronze_trust_movement",
+         "maintain_gold_reactionary_delay", "maintain_gold_locations",
+         "maintain_bronze_trust_movement",
          "maintain_silver_movement_revisions", "maintain_silver_trust_movement",
          "maintain_silver_rejected_messages", "maintain_ref_locations"]  # fmt: skip
 gold = bag.dags["build_gold"]
