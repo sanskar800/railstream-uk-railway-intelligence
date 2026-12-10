@@ -12,10 +12,9 @@ with corpus as (
     qualify row_number() over (partition by stanox order by loaded_at desc, tiploc) = 1
 ),
 
-stations as (
-    select tiploc, station_name, latitude, longitude
+stations as (  -- one row per STANOX, matched through all of its TIPLOCs (F39)
+    select stanox, station_name, latitude, longitude
     from {{ ref('naptan_rail_stations') }}
-    where status = 'active'
 )
 
 select
@@ -28,4 +27,4 @@ select
     s.longitude,
     s.latitude is not null as has_coordinates
 from corpus as c
-left join stations as s on s.tiploc = c.tiploc
+left join stations as s on s.stanox = c.stanox

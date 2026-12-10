@@ -26,10 +26,11 @@ seeds:
   - name: naptan_rail_stations
     description: >
       GB rail stations with coordinates, from NaPTAN (Department for Transport; contains public
-      sector information licensed under the Open Government Licence v3.0). One row per TIPLOC
-      (a rail ATCO code is "9100" + TIPLOC); an active entry wins over an inactive one. Built by
-      scripts/naptan_seed.py (`make naptan-seed`); refresh it and review the diff.
+      sector information licensed under the Open Government Licence v3.0). One row per STANOX,
+      matched through every CORPUS TIPLOC of the location (a rail ATCO code is "9100" + TIPLOC);
+      active entries first. Built by scripts/naptan_seed.py (`make naptan-seed`); refresh it and
+      review the diff.
     columns:
-      - name: tiploc
+      - name: stanox
         data_tests: [unique, not_null]
 
