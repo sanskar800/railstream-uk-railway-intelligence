@@ -1,4 +1,5 @@
-"""Publish `feed_age_seconds` (newest record in raw.trust.movement) and `disk_used_percent`.
+"""Publish `feed_age_seconds` (newest record in raw.trust.movement), `disk_used_percent` and the
+pipeline health metrics of ops/pipeline_health.py.
 
 Runs every minute on the processing VM (systemd timer `railstream-feed-age`). One number watches
 the whole ingestion path: it grows if the capture VM, the bridge, the private network, Kafka
@@ -108,6 +109,16 @@ def main() -> None:
     disk = disk_used_percent("/")
     measurements = [(DISK_METRIC, disk, {"host": HOST, "mount": "/"})]
     print(f"{DISK_METRIC}={disk:.1f}", flush=True)
+    # Pipeline health (table commit ages, failed jobs, container crashes), each independent of
+    # Kafka and of each other (ops/pipeline_health.py, findings F38).
+    from ops.pipeline_health import health_measurements
+
+    health, health_errors = health_measurements(now.timestamp(), HOST)
+    measurements += health
+    for name, value, dims in health:
+        print(f"{name}{json.dumps(dims)}={value:.1f}", flush=True)
+    for error in health_errors:
+        print(f"warning: {error}", file=sys.stderr, flush=True)
     failure = None
     consumer = Consumer(
         {
