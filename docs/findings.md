@@ -494,3 +494,16 @@ Task 11.3, run against the live system.
 - `docker kill` does not trigger the restart policy (Docker treats it as a manual stop), so the test started the container itself; real crashes are restarted (test 3 in F36).
 - Found on the way: `make sql` printed at most 50 rows; `SQL_ROWS` now passes through (and an empty value means the default, a bug introduced and fixed the same day).
 - Evidence: quality-check output, dbt test output, kill script log, reconciliation query, 2026-11-26 14:20-15:00 UTC.
+
+## F38. Two unattended weeks: capture perfect; gold's golden test, maintenance overruns and silver heap crashes found and fixed (2026-12-10)
+
+Checked after 14 days without attention (trial credits ended ~5 Dec; everything kept running on Always Free).
+
+- **Capture:** archive 5 Nov 14:00 - 10 Dec 11:00, **838 hours, 0 missing**; backup in sync (837 files + the current hour). Disk 26 % (37 GB, +13 GB in two weeks). Quality checks passed 14/14 days; the CORPUS refresh ran 4/4.
+- **Gold builds: 737 failed, 501 succeeded** since 27 Nov. Every failure: 33/34 passed, then `assert_golden_day` raised `INTERNAL Error: Information loss on integer cast: value 18446744073708171887` (2^64 minus ~1.3-1.7 M: a negative count read as unsigned). The three models had already been rebuilt each time, so **gold stayed fresh** (freshness check green); only the test crashed. Gold's state flipped at 03:00: the maintenance records show full gold compactions (27, 30 Nov, 7 Dec: 2-4 files, 0 delete files) followed by good days, and half compactions (28 Nov, 1, 9 Dec: ~95 files, delete files left untouched, 92 -> 92) or none (2-6 Dec) followed by failing days. DuckDB miscounts a table whose rewritten data files still have delete files pointing at them.
+- **Maintenance overran:** bronze took 13.5-19 min against a 20-min task limit and runs hit the 1-hour limit; gold ran last and was skipped (2-6 Dec, 9 Dec), so each skipped night left more for the next. On 7 Dec 02:20-02:57 dbt was OOM-killed four times (2.9 GB each) after five nights without gold compaction (the F32 failure mode).
+- **Silver restarted 8 times** (about daily): `java.lang.OutOfMemoryError: Java heap space` in the merge-on-read MERGE, on batches whose late reports reached up to 5 days back (each old day means reading its compacted file). Each time it resumed from its checkpoint; no data lost (kill test, F37).
+- **Fixes:** maintenance runs gold first, rewrites it whole (`rewrite-all`) and drops dangling delete files (`remove-dangling-deletes`; safe because no gold build runs 03:00-03:59, unlike silver); limits 45 min per task and 2 h per run. Applied to gold at once: 249/250/342 files -> 1 each, 215/215/307 delete files -> 0; `dbt build` 34/34; maintenance integration scenario passed. Silver heap 1.5 -> 2 GB (container 3 -> 3.5 GB; VM still 4.3 GB available).
+- **Detection gap, again:** 737 failed builds and daily silver crashes emailed nobody (open since F32/F36); Day 12a.1 now also alerts on gold build failures and silver restarts.
+- **Open:** why bronze maintenance takes ~17 min; confirm tomorrow that gold ends the night with 0 delete files and silver has no new restarts.
+- Evidence: Airflow run lists, dbt logs, `ops.maintenance_runs`, `docker inspect`, `dmesg`, silver logs, 2026-12-10 11:30-11:55 UTC.
