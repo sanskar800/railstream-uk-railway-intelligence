@@ -17,7 +17,8 @@ CREATE TABLE lake.gold.punctuality_hourly (local_date DATE, local_hour INT, toc_
 INSERT INTO lake.gold.punctuality_hourly VALUES
   ('2026-11-18', 8, '88', 'GTR', 'regional', 100, 90, '2026-11-18 23:59:00+00'),
   ('2026-11-18', 9, '23', 'Northern', 'regional', 50, 40, '2026-11-18 23:59:00+00'),
-  ('2026-11-11', 8, '88', 'GTR', 'regional', 100, 80, '2026-11-11 23:59:00+00');
+  ('2026-11-11', 8, '88', 'GTR', 'regional', 100, 80, '2026-11-11 23:59:00+00'),
+  ('2026-11-12', 8, '79', 'c2c', 'regional', 30, 30, '2026-11-12 23:59:00+00');
 CREATE TABLE lake.gold.delay_hotspots (local_date DATE, local_hour INT, loc_stanox VARCHAR,
   location_name VARCHAR, crs VARCHAR, delay_gained_min BIGINT, passenger_delay_gained_min BIGINT,
   origin_delay_min BIGINT, trains_gaining_delay BIGINT);
@@ -104,6 +105,7 @@ def test_operator_rankings_with_daily_series(api):
     ]
     assert rows[0]["period_on_time_pct"] == 85.0  # (90 + 80) / (100 + 100)
     assert [d["day"] for d in rows[0]["daily"]] == ["2026-11-11", "2026-11-18"]
+    # c2c ran only on 12 Nov: not ranked for 18 Nov, even with min_arrivals=0 (was a 500)
     assert api.get("/api/rankings/operators", params={"day": "2026-11-18"}).json() == []
 
 

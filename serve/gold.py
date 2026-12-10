@@ -168,7 +168,8 @@ def operator_rankings(q, day: date, period_days: int, min_arrivals: int) -> list
             op["arrivals"], op["on_time_pct"] = r["arrivals"], pct(r["on_time"], r["arrivals"])
     ranked = []
     for op in operators.values():
-        if op.get("arrivals", 0) < min_arrivals:
+        # Not running on `day` (only earlier in the trend): not ranked, whatever min_arrivals.
+        if "arrivals" not in op or op["arrivals"] < min_arrivals:
             continue
         op["period_on_time_pct"] = pct(op.pop("_ot"), op.pop("_a"))
         ranked.append(op)
