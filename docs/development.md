@@ -332,3 +332,12 @@ The images copy their code at build time; only `orchestration/dags/` and `transf
 - `orchestration/` (except DAGs) or `trust/` changed: `make airflow` (rebuilds the Airflow image).
 - `streaming/`, `trust/`, `ingest/` or `contracts/` changed: rebuild the Spark images (`make stream`, `make silver`, and `make airflow` for Spark Connect).
 - Then `make verify-deploy`: compares every Python and JSON file in each running container with the checkout and exits 1 if any differ. A stale Airflow image ran two-day-old maintenance code unnoticed (findings F34).
+
+## 12. The API (Day 12)
+
+`serve/` is a read-only FastAPI service over the lakehouse (DuckDB + the REST catalog), in the `serve` Compose profile on the processing VM:
+
+- `make serve` builds and starts it; `make tunnel` forwards it to http://localhost:8090 (OpenAPI docs at `/api/docs`). It listens on 127.0.0.1 only until public hosting is set up.
+- Storage access uses the SeaweedFS identity `viewer` (read and list on the warehouse bucket, nothing else): `VIEWER_S3_ACCESS_KEY` / `VIEWER_S3_SECRET_KEY` in `.env` (the VM's secret was generated with `openssl rand -hex 32`). Adding an identity needs a SeaweedFS restart (a few seconds; the streams retry).
+- `/api/health` checks the process only; `/api/ready` reads gold's freshness. Responses are cached for `API_CACHE_TTL_S` (300 s); DuckDB is capped at `API_DUCKDB_MEMORY` (512 MB), the container at 1 GB.
+- The image installs DuckDB's extensions at build time (iceberg also needs avro) and runs as a non-root user; `make verify-deploy` covers it.
