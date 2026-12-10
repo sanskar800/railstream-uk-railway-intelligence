@@ -20,6 +20,7 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parent.parent
 PORTS = {8085: "Redpanda Console", 4040: "Spark UI (bronze)", 4041: "Spark UI (silver)",
          8086: "Airflow", 8181: "Lakekeeper catalog (open /ui)",
+         8090: "RailStream API (open /api/docs)",
          4042: "Spark UI (maintenance, Spark Connect)"}  # fmt: skip
 
 

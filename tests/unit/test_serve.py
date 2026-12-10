@@ -1,0 +1,79 @@
+"""The API without a lakehouse (task 12a.2): health, readiness, caching, errors, value types."""
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from fastapi.testclient import TestClient
+
+from serve.app import create_app
+from serve.cache import TTLCache
+from serve.lake import plain, quote
+
+
+class FakeLake:
+    def __init__(self, rows=None, error=None):
+        self.rows, self.error, self.calls = rows or [], error, 0
+
+    def query(self, sql, params=None):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return self.rows
+
+
+def client(lake):
+    return TestClient(create_app(lake=lake, cache_ttl_s=60))
+
+
+def test_health_does_not_touch_the_lake():
+    lake = FakeLake()
+    with client(lake) as c:
+        assert c.get("/api/health").json() == {"status": "ok"}
+    assert lake.calls == 0
+
+
+def test_ready_reports_gold_freshness_and_is_cached():
+    lake = FakeLake(
+        [{"gold_latest_received_at": "2026-12-10T12:00:00", "gold_latest_day": "2026-12-10"}]
+    )
+    with client(lake) as c:
+        first = c.get("/api/ready").json()
+        c.get("/api/ready")
+    assert first["status"] == "ready" and first["gold_latest_day"] == "2026-12-10"
+    assert lake.calls == 1  # the second request came from the cache
+
+
+def test_a_lake_failure_is_a_503_without_internals():
+    lake = FakeLake(error=RuntimeError("s3://warehouse/secret-path: access denied"))
+    with client(lake) as c:
+        response = c.get("/api/ready")
+    assert response.status_code == 503
+    assert "secret-path" not in response.text and "s3://" not in response.text
+
+
+def test_docs_are_served():
+    with client(FakeLake()) as c:
+        assert c.get("/api/docs").status_code == 200
+        assert c.get("/api/openapi.json").json()["info"]["title"] == "RailStream API"
+
+
+def test_cache_expires_and_computes_once_per_key():
+    now = [0.0]
+    cache = TTLCache(ttl_s=10, clock=lambda: now[0])
+    calls = []
+    compute = lambda: calls.append(1) or len(calls)  # noqa: E731
+    assert cache.get(("a",), compute) == 1
+    assert cache.get(("a",), compute) == 1
+    now[0] = 11
+    assert cache.get(("a",), compute) == 2
+    assert cache.get(("b",), compute) == 3
+
+
+def test_values_become_json_friendly():
+    assert plain(Decimal("125998")) == 125998 and plain(Decimal("89.9")) == 89.9
+    assert plain(date(2026, 11, 18)) == "2026-11-18"
+    assert plain(datetime(2026, 11, 18, 8, 30)) == "2026-11-18T08:30:00"
+
+
+def test_sql_literals_escape_quotes():
+    assert quote("it's") == "'it''s'"

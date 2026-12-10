@@ -2,7 +2,8 @@
 # Start SeaweedFS in single-container mode (master + volume + filer + S3 gateway).
 # S3 identities are written from environment variables so no credentials live in the repo:
 # `railstream` (Lakekeeper, which signs requests for every other client) and `dbt` (DuckDB cannot
-# use remote signing, so it gets its own key, limited to the warehouse bucket; ADR-017).
+# use remote signing, so it gets its own key, limited to the warehouse bucket; ADR-017) and
+# `viewer` (the public API: read and list only, so nothing reachable from the web can write).
 set -eu
 
 cat > /tmp/s3.json <<EOF
@@ -17,6 +18,11 @@ cat > /tmp/s3.json <<EOF
       "name": "dbt",
       "credentials": [{"accessKey": "${DBT_S3_ACCESS_KEY}", "secretKey": "${DBT_S3_SECRET_KEY}"}],
       "actions": ["Read:warehouse", "Write:warehouse", "List:warehouse"]
+    },
+    {
+      "name": "viewer",
+      "credentials": [{"accessKey": "${VIEWER_S3_ACCESS_KEY}", "secretKey": "${VIEWER_S3_SECRET_KEY}"}],
+      "actions": ["Read:warehouse", "List:warehouse"]
     }
   ]
 }

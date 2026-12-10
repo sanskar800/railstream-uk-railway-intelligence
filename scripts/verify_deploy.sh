@@ -40,6 +40,7 @@ check railstream-airflow-1 /opt/railstream $(py trust orchestration | grep -v '^
 for c in railstream-spark-bronze-1 railstream-spark-silver-1 railstream-spark-connect-1; do
   check "$c" /app $(py streaming trust ingest contracts)
 done
+check railstream-api-1 /app $(py serve)
 # Capture VM (the bridge image holds only ingest/)
 check railstream-capture-stomp-bridge-1 /app $(py ingest)
 
