@@ -1,0 +1,218 @@
+"""Queries behind the API's gold endpoints (task 12a.4). Definitions: docs/metrics.md.
+
+Every function takes `q(sql, params) -> list[dict]` and returns plain JSON-ready data. Values
+reach SQL only as bound parameters. Days are UK local dates, as in gold.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+PUNCTUALITY = "lake.gold.punctuality_hourly"
+HOTSPOTS = "lake.gold.delay_hotspots"
+REACTIONARY = "lake.gold.reactionary_delay"
+LOCATIONS = "lake.gold.locations"
+
+
+def headcode(train_id: str | None) -> str | None:
+    """The public 4-character train code inside a TRUST train_id (e.g. 121Y07M618 -> 1Y07)."""
+    return train_id[2:6] if train_id and len(train_id) >= 6 else train_id
+
+
+def pct(part, whole) -> float | None:
+    return round(100.0 * part / whole, 1) if whole else None
+
+
+def days(q) -> dict:
+    row = q(f"SELECT min(local_date) AS first_day, max(local_date) AS last_day FROM {PUNCTUALITY}")[
+        0
+    ]
+    return row
+
+
+def latest_day(q) -> date:
+    return date.fromisoformat(days(q)["last_day"])
+
+
+def _headline(q, day: date) -> dict:
+    row = q(
+        f"""
+        SELECT
+          (SELECT sum(arrivals) FROM {PUNCTUALITY} WHERE local_date = $day) AS arrivals,
+          (SELECT sum(on_time_arrivals) FROM {PUNCTUALITY} WHERE local_date = $day) AS on_time,
+          (SELECT sum(delay_gained_min) FROM {HOTSPOTS} WHERE local_date = $day) AS delay,
+          (SELECT sum(passenger_delay_gained_min) FROM {HOTSPOTS} WHERE local_date = $day) AS pax,
+          (SELECT sum(origin_delay_min) FROM {HOTSPOTS} WHERE local_date = $day) AS late_starts,
+          (SELECT count(*) FROM {REACTIONARY} WHERE local_date = $day) AS clusters,
+          (SELECT sum(reactionary_trains) FROM {REACTIONARY} WHERE local_date = $day) AS ko_trains,
+          (SELECT sum(reactionary_delay_min) FROM {REACTIONARY} WHERE local_date = $day) AS ko_min
+        """.replace("$day", "?"),
+        [day] * 8,
+    )[0]
+    return {k: (v or 0) for k, v in row.items()}
+
+
+def pulse(q, day: date) -> dict:
+    now, before = _headline(q, day), _headline(q, day - timedelta(days=7))
+    hours = q(
+        f"SELECT local_hour AS hour, sum(delay_gained_min) AS delay, "
+        f"sum(passenger_delay_gained_min) AS passenger_delay FROM {HOTSPOTS} "
+        "WHERE local_date = ? GROUP BY local_hour ORDER BY local_hour",
+        [day],
+    )
+    by_hour = {h["hour"]: h for h in hours}
+    return {
+        "day": day.isoformat(),
+        "on_time_pct": pct(now["on_time"], now["arrivals"]),
+        "arrivals": now["arrivals"],
+        "on_time_arrivals": now["on_time"],
+        "delay_created_min": now["delay"],
+        "passenger_delay_created_min": now["pax"],
+        "late_start_min": now["late_starts"],
+        "late_start_share_pct": pct(now["late_starts"], now["delay"]),
+        "knock_on": {
+            "clusters": now["clusters"],
+            "trains": now["ko_trains"],
+            "minutes": now["ko_min"],
+        },
+        "hourly": [
+            {
+                "hour": h,
+                "delay_min": (by_hour.get(h) or {}).get("delay") or 0,
+                "passenger_delay_min": (by_hour.get(h) or {}).get("passenger_delay") or 0,
+            }
+            for h in range(24)
+        ],
+        "same_weekday_last_week": {
+            "day": (day - timedelta(days=7)).isoformat(),
+            "on_time_pct": pct(before["on_time"], before["arrivals"]),
+            "delay_created_min": before["delay"],
+        },
+    }
+
+
+def hotspots(q, day: date, hour: int | None, limit: int) -> list[dict]:
+    hour_filter = "AND h.local_hour = ?" if hour is not None else ""
+    params = [day] + ([hour] if hour is not None else []) + [limit]
+    rows = q(
+        f"""
+        SELECT h.loc_stanox AS stanox, any_value(h.location_name) AS name, any_value(h.crs) AS crs,
+               sum(h.delay_gained_min) AS delay_min,
+               sum(h.passenger_delay_gained_min) AS passenger_delay_min,
+               sum(coalesce(h.origin_delay_min, 0)) AS late_start_min,
+               -- summed per hour: a train counts twice only if it lost time here in two hours
+               sum(h.trains_gaining_delay) AS trains,
+               any_value(l.latitude) AS latitude, any_value(l.longitude) AS longitude
+        FROM {HOTSPOTS} AS h LEFT JOIN {LOCATIONS} AS l ON l.stanox = h.loc_stanox
+        WHERE h.local_date = ? {hour_filter}
+        GROUP BY h.loc_stanox
+        HAVING sum(h.delay_gained_min) > 0
+        ORDER BY delay_min DESC, stanox
+        LIMIT ?
+        """,
+        params,
+    )
+    for rank, r in enumerate(rows, start=1):
+        r["rank"] = rank
+        r["on_map"] = r["latitude"] is not None
+    return rows
+
+
+def incidents(q, day: date, limit: int, stanox: str | None = None) -> list[dict]:
+    where = "r.local_date = ?" + (" AND r.loc_stanox = ?" if stanox else "")
+    params = [day] + ([stanox] if stanox else []) + [limit]
+    rows = q(
+        f"""
+        SELECT r.loc_stanox AS stanox, r.location_name AS name, r.crs,
+               r.cluster_start, r.cluster_end, r.primary_train_id, r.primary_delay_min,
+               r.reactionary_trains, r.reactionary_delay_min, r.passenger_reactionary_delay_min,
+               r.delay_events, l.latitude, l.longitude
+        FROM {REACTIONARY} AS r LEFT JOIN {LOCATIONS} AS l ON l.stanox = r.loc_stanox
+        WHERE {where}
+        ORDER BY r.reactionary_delay_min DESC, r.cluster_start
+        LIMIT ?
+        """,
+        params,
+    )
+    for r in rows:
+        r["primary_headcode"] = headcode(r.pop("primary_train_id"))
+        r["on_map"] = r["latitude"] is not None
+    return rows
+
+
+def operator_rankings(q, day: date, period_days: int, min_arrivals: int) -> list[dict]:
+    first = day - timedelta(days=period_days - 1)
+    rows = q(
+        f"""
+        SELECT toc_id, any_value(operator_name) AS operator,
+               any_value(service_group) AS service_group,
+               local_date, sum(arrivals) AS arrivals, sum(on_time_arrivals) AS on_time
+        FROM {PUNCTUALITY} WHERE local_date BETWEEN ? AND ?
+        GROUP BY toc_id, local_date ORDER BY toc_id, local_date
+        """,
+        [first, day],
+    )
+    operators: dict[str, dict] = {}
+    for r in rows:
+        op = operators.setdefault(
+            r["toc_id"],
+            {"toc_id": r["toc_id"], "operator": r["operator"], "service_group": r["service_group"],
+             "daily": [], "_a": 0, "_ot": 0},
+        )  # fmt: skip
+        op["daily"].append(
+            {"day": r["local_date"], "on_time_pct": pct(r["on_time"], r["arrivals"])}
+        )
+        op["_a"] += r["arrivals"]
+        op["_ot"] += r["on_time"]
+        if r["local_date"] == day.isoformat():
+            op["arrivals"], op["on_time_pct"] = r["arrivals"], pct(r["on_time"], r["arrivals"])
+    ranked = []
+    for op in operators.values():
+        if op.get("arrivals", 0) < min_arrivals:
+            continue
+        op["period_on_time_pct"] = pct(op.pop("_ot"), op.pop("_a"))
+        ranked.append(op)
+    ranked.sort(key=lambda o: (-(o["on_time_pct"] or 0), o["operator"]))
+    for rank, op in enumerate(ranked, start=1):
+        op["rank"] = rank
+    return ranked
+
+
+def find_location(q, code: str) -> dict | None:
+    """A STANOX (5 digits) or a CRS code (3 letters)."""
+    column = "stanox" if code.isdigit() else "crs"
+    rows = q(
+        f"SELECT stanox, location_name AS name, crs, latitude, longitude FROM {LOCATIONS} "
+        f"WHERE {column} = ? ORDER BY stanox LIMIT 1",
+        [code.upper()],
+    )
+    return rows[0] if rows else None
+
+
+def station(q, location: dict, day: date) -> dict:
+    stanox = location["stanox"]
+    hours = q(
+        f"SELECT local_hour AS hour, sum(delay_gained_min) AS delay_min, "
+        f"sum(trains_gaining_delay) AS trains, "
+        f"sum(coalesce(origin_delay_min, 0)) AS late_start_min FROM {HOTSPOTS} "
+        "WHERE local_date = ? AND loc_stanox = ? GROUP BY local_hour ORDER BY local_hour",
+        [day, stanox],
+    )
+    total = sum(h["delay_min"] for h in hours)
+    late = sum(h["late_start_min"] for h in hours)
+    rank_rows = q(
+        f"SELECT count(*) + 1 AS rank FROM (SELECT loc_stanox, sum(delay_gained_min) AS d "
+        f"FROM {HOTSPOTS} WHERE local_date = ? GROUP BY loc_stanox) WHERE d > ?",
+        [day, total],
+    )
+    return {
+        **location,
+        "day": day.isoformat(),
+        "delay_created_min": total,
+        "trains_delayed": sum(h["trains"] for h in hours),
+        "late_start_min": late,
+        "late_start_share_pct": pct(late, total),
+        "rank": rank_rows[0]["rank"] if total else None,
+        "hourly": hours,
+        "incidents": incidents(q, day, 5, stanox),
+    }

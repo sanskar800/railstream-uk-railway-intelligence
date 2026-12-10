@@ -3,16 +3,19 @@
     uvicorn serve.app:app --host 0.0.0.0 --port 8090
 
 Health: /api/health answers without touching the lake (is the process alive?); /api/ready runs
-one small query (can it read gold, and how fresh is gold?). Gold endpoints follow in 12a.4.
+one small query (can it read gold, and how fresh is gold?). Gold endpoints (12a.4): days,
+pulse, hotspots, incidents, operator rankings, stations; `day` defaults to the latest day in gold.
 """
 
 from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from datetime import date
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Path, Query
 
+from serve import gold
 from serve.cache import TTLCache
 
 UNOFFICIAL = (
@@ -65,6 +68,64 @@ def create_app(lake=None, cache_ttl_s: float | None = None) -> FastAPI:
             return {"status": "ready", **rows[0]}
 
         return cache.get(("ready",), freshness)
+
+    def resolve(day: date | None) -> date:
+        return day or cache.get(("latest_day",), lambda: gold.latest_day(lake_query))
+
+    def cached(key: tuple, compute):
+        return cache.get(key, compute)
+
+    Day = Query(None, description="UK local date (YYYY-MM-DD); default: the latest day in gold")
+
+    @app.get("/api/days", tags=["gold"], summary="The first and last day with data")
+    def days() -> dict:
+        return cached(("days",), lambda: gold.days(lake_query))
+
+    @app.get("/api/pulse", tags=["gold"], summary="Headline numbers for one day")
+    def pulse(day: date | None = Day) -> dict:
+        d = resolve(day)
+        return cached(("pulse", d), lambda: gold.pulse(lake_query, d))
+
+    @app.get("/api/hotspots", tags=["gold"], summary="Where delay was created")
+    def hotspots(
+        day: date | None = Day,
+        hour: int | None = Query(
+            None, ge=0, le=23, description="UK local hour; default: whole day"
+        ),
+        limit: int = Query(25, ge=1, le=100),
+    ) -> list[dict]:
+        d = resolve(day)
+        return cached(
+            ("hotspots", d, hour, limit), lambda: gold.hotspots(lake_query, d, hour, limit)
+        )
+
+    @app.get("/api/incidents", tags=["gold"], summary="Knock-on incident clusters")
+    def incidents(day: date | None = Day, limit: int = Query(20, ge=1, le=100)) -> list[dict]:
+        d = resolve(day)
+        return cached(("incidents", d, limit), lambda: gold.incidents(lake_query, d, limit))
+
+    @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
+    def operator_rankings(
+        day: date | None = Day,
+        days: int = Query(14, ge=1, le=31, description="Days in the trend, ending on `day`"),
+        min_arrivals: int = Query(300, ge=0, le=100_000),
+    ) -> list[dict]:
+        d = resolve(day)
+        key = ("operators", d, days, min_arrivals)
+        return cached(key, lambda: gold.operator_rankings(lake_query, d, days, min_arrivals))
+
+    @app.get("/api/stations/{code}", tags=["gold"], summary="One location's day (CRS or STANOX)")
+    def station(
+        code: str = Path(pattern=r"^([A-Za-z]{3}|[0-9]{5})$", description="CRS (BHM) or STANOX"),
+        day: date | None = Day,
+    ) -> dict:
+        d = resolve(day)
+        location = cached(("location", code.upper()), lambda: gold.find_location(lake_query, code))
+        if location is None:
+            raise HTTPException(status_code=404, detail="No such location.")
+        return cached(
+            ("station", location["stanox"], d), lambda: gold.station(lake_query, location, d)
+        )
 
     app.state.cache = cache
     return app
