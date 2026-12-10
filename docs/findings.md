@@ -517,3 +517,13 @@ Task 12a.3. CORPUS has no coordinates; NaPTAN (DfT, Open Government Licence v3.0
 - **Fix:** map each NaPTAN station to its STANOX through every TIPLOC in the CORPUS extract; the seed is keyed by STANOX (2,646 STANOX; 43 NaPTAN TIPLOCs are not in CORPUS). Now **2,646 locations have coordinates; 66.7 % of all delay minutes and 83.1 % of passenger delay minutes are mappable**, and the largest unmapped locations are all junctions (Leeds West Jn, Northam Jn, Proof House Jn, Stoats Nest Jn). Freight concentrates at junctions and yards, hence the lower all-trains share. The map lists unmapped places instead of drawing them.
 - Also on the way: `make lint` failed in CI on four commits (format check; I had run only `ruff check`), and once a failing `make lint` piped into `tail` let a commit through. Fixed, CI green; lint is now run with `pipefail` and CI checked after each push.
 - Evidence: coverage queries joining `gold.delay_hotspots` to `gold.locations`, seed output, 2026-12-10 13:05-13:40 UTC.
+
+## F40. The gold API returns the golden day exactly (2026-12-10)
+
+Task 12a.4: `/api/days`, `/api/pulse`, `/api/hotspots`, `/api/incidents`, `/api/rankings/operators`, `/api/stations/{code}` in `serve/gold.py`, read through DuckDB with the read-only key, inputs typed and range-checked and passed to SQL only as bound parameters (an injection-shaped station code is refused with 422 before any query).
+
+- **Checked against the golden day** (`scripts/check_api_golden.py`): all **39 values** for 2026-11-18 (8 headline figures and the arrivals of 31 operators) equal `golden_2026_11_18.csv`, the numbers recomputed independently in Spark (F34). The endpoints reproduce the product design's figures: 89.9 % on time, Birmingham New Street 1,450 min (late starts 44.1 %), the 16:57 incident started by 1M98 (52 trains, 494 min).
+- **Response times on the VM:** pulse 2.0 s uncached (eight small aggregates, two days), then from the cache; hotspots 0.19 s, incidents 0.21 s, station 0.37 s. API container 61 MB.
+- **Bug found on deploy:** `/api/rankings/operators?min_arrivals=0` returned a 500: an operator seen earlier in the 14-day trend but not on the chosen day had no figure for that day. The unit tests had every operator running every day; a case for it was added.
+- Unit tests run the real SQL against an in-memory DuckDB with tables named like the lake (12 tests, hand-checked numbers).
+- Evidence: `check_api_golden.py` output, 2026-12-10 14:05 UTC.
