@@ -11,8 +11,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --group serve --no-install-project --no-cache
 
-# DuckDB extensions are installed now, so the running API downloads no code.
-RUN python -c "import duckdb; duckdb.connect(config={'extension_directory': '/opt/duckdb-extensions'}).execute('INSTALL iceberg; INSTALL httpfs; INSTALL icu')" \
+# DuckDB extensions are installed now, so the running API downloads no code. iceberg needs avro,
+# which it would otherwise try to fetch at startup into a folder the API cannot write.
+RUN python -c "import duckdb; duckdb.connect(config={'extension_directory': '/opt/duckdb-extensions'}).execute('INSTALL iceberg; INSTALL avro; INSTALL httpfs; INSTALL icu')" \
     && chmod -R a+rX /opt/duckdb-extensions
 
 COPY serve ./serve
