@@ -507,3 +507,13 @@ Checked after 14 days without attention (trial credits ended ~5 Dec; everything 
 - **Detection gap, again:** 737 failed builds and daily silver crashes emailed nobody (open since F32/F36); Day 12a.1 now also alerts on gold build failures and silver restarts.
 - **Open:** why bronze maintenance takes ~17 min; confirm tomorrow that gold ends the night with 0 delete files and silver has no new restarts.
 - Evidence: Airflow run lists, dbt logs, `ops.maintenance_runs`, `docker inspect`, `dmesg`, silver logs, 2026-12-10 11:30-11:55 UTC.
+
+## F39. Station coordinates from NaPTAN: 83 % of passenger delay mappable, once matched through every TIPLOC (2026-12-10)
+
+Task 12a.3. CORPUS has no coordinates; NaPTAN (DfT, Open Government Licence v3.0) area 910 has 2,768 rail entries with latitude and longitude, and a rail ATCO code is "9100" + TIPLOC. `scripts/naptan_seed.py` builds the dbt seed `naptan_rail_stations`; `gold.locations` gives every STANOX its name and coordinates (11,143 locations; tests: one row per STANOX, every coordinate inside Great Britain).
+
+- **First version, joined on the one TIPLOC our reference keeps per STANOX:** 64.0 % of all delay minutes and 78.6 % of passenger delay minutes (26 Nov - 9 Dec) at mapped locations, and the largest unmapped locations were **Waterloo, Victoria, Clapham Junction, London Bridge and St Pancras**: my expectation that only junctions and yards would be missing was wrong.
+- **Cause:** a STANOX has many TIPLOCs (CORPUS lists 18 for Victoria: station, platforms, carriage sidings) and NaPTAN often uses a different one (`VICTRIC` vs our `VICTRIA`, `WATRLMN` vs `WATRLOO`).
+- **Fix:** map each NaPTAN station to its STANOX through every TIPLOC in the CORPUS extract; the seed is keyed by STANOX (2,646 STANOX; 43 NaPTAN TIPLOCs are not in CORPUS). Now **2,646 locations have coordinates; 66.7 % of all delay minutes and 83.1 % of passenger delay minutes are mappable**, and the largest unmapped locations are all junctions (Leeds West Jn, Northam Jn, Proof House Jn, Stoats Nest Jn). Freight concentrates at junctions and yards, hence the lower all-trains share. The map lists unmapped places instead of drawing them.
+- Also on the way: `make lint` failed in CI on four commits (format check; I had run only `ruff check`), and once a failing `make lint` piped into `tail` let a commit through. Fixed, CI green; lint is now run with `pipefail` and CI checked after each push.
+- Evidence: coverage queries joining `gold.delay_hotspots` to `gold.locations`, seed output, 2026-12-10 13:05-13:40 UTC.
