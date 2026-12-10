@@ -77,3 +77,12 @@ def test_values_become_json_friendly():
 
 def test_sql_literals_escape_quotes():
     assert quote("it's") == "'it''s'"
+
+
+def test_duckdb_can_return_time_zone_aware_timestamps():
+    # The API image once lacked pytz, which DuckDB needs for TIMESTAMPTZ (found on deploy).
+    import duckdb
+
+    value = duckdb.connect().execute("SELECT TIMESTAMPTZ '2026-11-18 08:30:00+00'").fetchone()[0]
+    assert plain(value).startswith("2026-11-18T08:30:00")
+
