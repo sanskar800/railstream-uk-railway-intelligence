@@ -9,15 +9,18 @@ from datetime import UTC, datetime, timedelta
 
 from airflow.sdk import dag, task
 
+# Gold first: small (1-4 min each), and it must be compacted inside the hour when no gold
+# build runs. Last, when a long bronze run overran, gold was skipped and stayed broken for
+# days (findings F38).
 TABLES = [
+    "gold.punctuality_hourly",
+    "gold.delay_hotspots",
+    "gold.reactionary_delay",
     "bronze.trust_movement",
     "silver.movement_revisions",
     "silver.trust_movement",
     "silver.rejected_messages",
     "ref.locations",
-    "gold.punctuality_hourly",
-    "gold.delay_hotspots",
-    "gold.reactionary_delay",
 ]
 
 
@@ -28,7 +31,9 @@ TABLES = [
     catchup=False,
     max_active_runs=1,
     default_args={"retries": 1, "retry_delay": timedelta(minutes=5)},
-    dagrun_timeout=timedelta(hours=1),
+    # Measured 27 Nov-10 Dec: bronze 13.5-19 min, silver 4-14 min, gold 1-4 min per table;
+    # one hour cut runs short and a skipped night made the next one longer (F38).
+    dagrun_timeout=timedelta(hours=2),
     tags=["railstream", "maintenance"],
 )
 def iceberg_maintenance():
@@ -36,7 +41,7 @@ def iceberg_maintenance():
     for table in TABLES:
 
         @task(
-            task_id=f"maintain_{table.replace('.', '_')}", execution_timeout=timedelta(minutes=20)
+            task_id=f"maintain_{table.replace('.', '_')}", execution_timeout=timedelta(minutes=45)
         )
         def maintain(table_name: str = table):
             from orchestration.maintenance import connect, maintain_table, policy_for, record_run

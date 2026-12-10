@@ -113,3 +113,18 @@ def test_procedure_arguments_are_literals_not_expressions():
     for policy in POLICIES:
         for sql in (expire_sql(policy, NOW), orphan_sql(policy, NOW)):
             assert "current_timestamp" not in sql and "INTERVAL" not in sql
+
+
+@pytest.mark.parametrize(
+    "table", ["gold.punctuality_hourly", "gold.delay_hotspots", "gold.reactionary_delay"]
+)
+def test_gold_is_rewritten_whole_with_dangling_deletes_dropped(table):
+    # Partial gold compactions left delete files that DuckDB miscounted (findings F38).
+    sql = compaction_sql(policy_for(table), NOW)
+    assert "'rewrite-all', 'true'" in sql and "'remove-dangling-deletes', 'true'" in sql
+
+
+@pytest.mark.parametrize("table", ["silver.trust_movement", "bronze.trust_movement"])
+def test_tables_with_live_writers_never_remove_dangling_deletes(table):
+    # Iceberg refuses it when another commit lands during the rewrite (silver: every minute).
+    assert "remove-dangling-deletes" not in compaction_sql(policy_for(table), NOW)

@@ -47,6 +47,11 @@ class TablePolicy:
     # Compaction leaves delete files whose data files it rewrote ("dangling"); every scan still
     # indexes them all (2,900 per silver lookup before 2026-11-26, findings F35).
     rewrite_deletes: bool = False
+    # Rewrite every data file and drop dangling delete files in the same commit. Only for
+    # tables nobody writes during maintenance (gold: no builds 03:00-03:59): with a writer,
+    # Iceberg refuses ("current snapshot changed"). Partial gold compactions left delete
+    # files behind and DuckDB then miscounted (findings F38).
+    full_rewrite: bool = False
 
 
 POLICIES = [
@@ -59,10 +64,11 @@ POLICIES = [
     TablePolicy("silver.rejected_messages", None, None),
     TablePolicy("ref.locations", None, None),
     # Every dbt build replaces the last 3 days' rows (ADR-018): small new files and delete
-    # files 96 times a day. The tables are small, so each is compacted whole every night.
-    TablePolicy("gold.punctuality_hourly", None, 0),
-    TablePolicy("gold.delay_hotspots", None, 0),
-    TablePolicy("gold.reactionary_delay", None, 0),
+    # files 96 times a day. The tables are small, so each is rewritten whole every night,
+    # ending with no delete files.
+    TablePolicy("gold.punctuality_hourly", None, 0, full_rewrite=True),
+    TablePolicy("gold.delay_hotspots", None, 0, full_rewrite=True),
+    TablePolicy("gold.reactionary_delay", None, 0, full_rewrite=True),
 ]
 
 
@@ -87,6 +93,9 @@ def compaction_sql(policy: TablePolicy, now: datetime) -> str | None:
         # so reads stop applying deletes at query time (findings F28).
         "delete-file-threshold": "1",
     }
+    if policy.full_rewrite:
+        options["rewrite-all"] = "true"
+        options["remove-dangling-deletes"] = "true"
     opts = ", ".join(f"'{k}', '{v}'" for k, v in options.items())
     return (
         f"CALL {CATALOG}.system.rewrite_data_files(table => '{policy.table}', "
