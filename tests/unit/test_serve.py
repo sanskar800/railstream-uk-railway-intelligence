@@ -85,4 +85,3 @@ def test_duckdb_can_return_time_zone_aware_timestamps():
 
     value = duckdb.connect().execute("SELECT TIMESTAMPTZ '2026-11-18 08:30:00+00'").fetchone()[0]
     assert plain(value).startswith("2026-11-18T08:30:00")
-
