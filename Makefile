@@ -4,7 +4,7 @@
 # .env is optional for the local stack: every variable it can set has a local default.
 COMPOSE = docker compose $(if $(wildcard .env),--env-file .env,) -f infra/compose/compose.yaml
 
-.PHONY: serve verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
+.PHONY: naptan-seed serve verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
 
 help:  ## List targets
 	@uv run python -c "import re; [print(f\"{m[0]:<12} {m[1]}\") for m in re.findall(r\"^([a-z-]+):.*## (.*)$$\", open(\"Makefile\").read(), re.M)]"
@@ -91,6 +91,9 @@ gold-backfill:  ## Rebuild gold history in 7-day chunks (on the VM): make gold-b
 	  $(MAKE) --no-print-directory dbt ARGS='run --vars {"rebuild_from":"'$$d'","rebuild_to":"'$$n'"}' || exit 1; \
 	  d=$$n; \
 	done
+
+naptan-seed:  ## Refresh station coordinates from NaPTAN into transform/seeds (review the diff)
+	uv run python scripts/naptan_seed.py
 
 serve:  ## Start the public API (read-only) on the VM: http://localhost:8090/api/docs via make tunnel
 	$(COMPOSE) --profile serve up -d --build --wait api

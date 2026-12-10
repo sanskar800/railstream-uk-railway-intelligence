@@ -41,3 +41,10 @@ seeds:
         metric: varchar
         key: varchar
         value: bigint
+    naptan_rail_stations:  # station coordinates (NaPTAN, OGL v3.0): scripts/naptan_seed.py
+      +column_types:
+        tiploc: varchar
+        station_name: varchar
+        latitude: double
+        longitude: double
+        status: varchar

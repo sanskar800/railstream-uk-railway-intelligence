@@ -17,3 +17,11 @@ sources:
           - name: event_key
             description: Identity of a planned call; silver's core promise is one row each.
             data_tests: [unique, not_null]
+  - name: ref
+    description: Reference data loaded by Airflow (orchestration/corpus.py); one Iceberg catalog.
+    database: lake
+    schema: ref
+    tables:
+      - name: locations
+        description: CORPUS locations, one row per STANOX per reference version (no coordinates).
+

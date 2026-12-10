@@ -81,3 +81,17 @@ models:
         data_tests: [not_null]
       - name: reactionary_delay_min
         description: Minutes gained by other trains at the same location while the cluster was open.
+
+  - name: locations
+    description: >
+      Every STANOX (latest CORPUS version) with coordinates where NaPTAN lists the station
+      (task 12a.3). Junctions, yards and depots have no public coordinates: has_coordinates is
+      false and the map lists them instead of drawing them.
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "not has_coordinates or (latitude between 49.8 and 60.9 and longitude between -8.7 and 1.8)"
+    columns:
+      - name: stanox
+        data_tests: [unique, not_null]
+
