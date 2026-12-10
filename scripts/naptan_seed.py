@@ -12,7 +12,8 @@ A first version joined on the one kept TIPLOC and left Waterloo, Victoria and Lo
 the map (findings F39).
 
 Downloads the national-rail area (ATCO area 910) and writes
-transform/seeds/naptan_rail_stations.csv, one row per STANOX. Run again to refresh (and after a CORPUS refresh); review the diff.
+transform/seeds/naptan_rail_stations.csv, one row per STANOX. Run again to refresh (and after a
+CORPUS refresh); review the diff.
 """
 
 from __future__ import annotations
