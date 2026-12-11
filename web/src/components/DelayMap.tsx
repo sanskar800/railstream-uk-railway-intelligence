@@ -4,7 +4,7 @@ import "./map.css";
 import maplibregl, { type GeoJSONSource, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 
-import type { Hotspot, Incident, IncidentDetail } from "../api";
+import type { Hotspot, Incident, IncidentDetail, JourneyStop } from "../api";
 import { placeName } from "../format";
 import { rippleFrame, type Timeline } from "../ripple";
 
@@ -16,6 +16,48 @@ const GB_BOUNDS: [[number, number], [number, number]] = [[-6.6, 49.8], [1.9, 58.
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 // Lateness where a train's arc lands, on the dark map: blue under 5 min, amber to 24, orange-red.
 const LATE_COLOUR = ["step", ["get", "late"], "#60a5fa", 5, "#fbbf24", 25, "#f97316"] as unknown as string;
+
+/** One train's journey: the route coloured by lateness, up to the passenger's station. */
+export interface Route {
+  stops: JourneyStop[];
+  until?: number; // stop seq: after it the route is drawn faint
+}
+
+function routeFeatures(route: Route | null | undefined) {
+  const mapped = (route?.stops ?? []).filter((s) => s.on_map && s.latitude !== null && s.longitude !== null);
+  const point = (s: JourneyStop): [number, number] => [s.longitude!, s.latitude!];
+  const after = (s: JourneyStop) => route?.until !== undefined && s.seq > route.until;
+  return {
+    line: {
+      type: "FeatureCollection" as const,
+      features: mapped.slice(1).map((s, i) => ({
+        type: "Feature" as const,
+        geometry: { type: "LineString" as const, coordinates: [point(mapped[i]), point(s)] },
+        properties: { late: s.delay_min, after: after(s) },
+      })),
+    },
+    stops: {
+      type: "FeatureCollection" as const,
+      features: mapped
+        .filter((s, i) => s.public !== null || i === 0 || i === mapped.length - 1)
+        .map((s) => ({
+          type: "Feature" as const,
+          geometry: { type: "Point" as const, coordinates: point(s) },
+          properties: { label: placeName(s.name), chosen: s.seq === route?.until, after: after(s) },
+        })),
+    },
+    losses: {
+      type: "FeatureCollection" as const,
+      features: mapped
+        .filter((s) => s.gained_min > 0)
+        .map((s) => ({
+          type: "Feature" as const,
+          geometry: { type: "Point" as const, coordinates: point(s) },
+          properties: { radius: Math.min(14, 5 + s.gained_min / 2), label: `+${s.gained_min}`, after: after(s) },
+        })),
+    },
+  };
+}
 
 export interface Replay {
   detail: IncidentDetail;
@@ -65,6 +107,7 @@ export function DelayMap({
   selected,
   onSelect,
   replay,
+  route,
 }: {
   hotspots: Hotspot[];
   incidents?: Incident[];
@@ -73,12 +116,13 @@ export function DelayMap({
   selected?: string;
   onSelect?: (stanox: string) => void;
   replay?: Replay | null;
+  route?: Route | null;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const ready = useRef(false);
-  const latest = useRef({ hotspots, incidents, metric, selected, replay });
-  latest.current = { hotspots, incidents, metric, selected, replay };
+  const latest = useRef({ hotspots, incidents, metric, selected, replay, route });
+  latest.current = { hotspots, incidents, metric, selected, replay, route };
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
@@ -96,7 +140,7 @@ export function DelayMap({
     m.on("load", () => {
       m.addSource("hotspots", { type: "geojson", data: hotspotFeatures([], "delay_min") });
       m.addSource("incidents", { type: "geojson", data: incidentFeatures([]) });
-      for (const id of ["replay-arcs", "replay-landings", "replay-pulses", "replay-core"]) {
+      for (const id of ["replay-arcs", "replay-landings", "replay-pulses", "replay-core", "route-line", "route-stops", "route-losses"]) {
         m.addSource(id, { type: "geojson", data: EMPTY });
       }
       m.addLayer({
@@ -174,6 +218,15 @@ export function DelayMap({
           paint: { "text-color": "#e7edf3", "text-halo-color": "#0f1b26", "text-halo-width": 1.5 },
         });
       }
+      // A journey's route: lateness along the line, its stops, and where it lost 3+ minutes.
+      const faint = ["case", ["==", ["get", "after"], true], 0.25, 1] as unknown as number;
+      m.addLayer({ id: "route-line", type: "line", source: "route-line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": LATE_COLOUR, "line-width": 4, "line-opacity": faint } });
+      m.addLayer({ id: "route-stops", type: "circle", source: "route-stops", paint: { "circle-radius": ["case", ["==", ["get", "chosen"], true], 6, 3.5], "circle-color": "#e7edf3", "circle-stroke-color": "#0f1b26", "circle-stroke-width": 1.5, "circle-opacity": faint } });
+      m.addLayer({ id: "route-losses", type: "circle", source: "route-losses", paint: { "circle-radius": ["get", "radius"], "circle-color": "#ea580c", "circle-opacity": ["case", ["==", ["get", "after"], true], 0.25, 0.9], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } });
+      if (!compact) {
+        m.addLayer({ id: "route-loss-labels", type: "symbol", source: "route-losses", layout: { "text-field": ["get", "label"], "text-size": 12, "text-offset": [0, -1.5], "text-font": ["Noto Sans Regular"] }, paint: { "text-color": "#fdba74", "text-halo-color": "#0f1b26", "text-halo-width": 1.5 } });
+        m.addLayer({ id: "route-stop-labels", type: "symbol", source: "route-stops", layout: { "text-field": ["get", "label"], "text-size": 11, "text-offset": [0, 1.2], "text-font": ["Noto Sans Regular"], "text-optional": true }, paint: { "text-color": "#cbd5e1", "text-halo-color": "#0f1b26", "text-halo-width": 1.5 } });
+      }
       ready.current = true;
       sync();
     });
@@ -196,12 +249,27 @@ export function DelayMap({
     m.setPaintProperty("hotspot-circles", "circle-opacity", rep ? 0.12 : 0.55);
     m.setPaintProperty("hotspot-circles", "circle-stroke-opacity", rep ? 0.25 : 1);
     if (m.getLayer("hotspot-labels")) m.setPaintProperty("hotspot-labels", "text-opacity", rep ? 0.3 : 1);
+    const r = routeFeatures(latest.current.route);
+    (m.getSource("route-line") as GeoJSONSource).setData(r.line);
+    (m.getSource("route-stops") as GeoJSONSource).setData(r.stops);
+    (m.getSource("route-losses") as GeoJSONSource).setData(r.losses);
     drawReplay();
     m.setPaintProperty("hotspot-circles", "circle-stroke-color", ["case", ["==", ["get", "stanox"], sel ?? ""], "#ffffff", "#fbbf24"]);
     m.setPaintProperty("hotspot-circles", "circle-stroke-width", ["case", ["==", ["get", "stanox"], sel ?? ""], 2.5, 1]);
   }
 
-  useEffect(sync, [hotspots, incidents, metric, selected, replay?.detail]);
+  useEffect(sync, [hotspots, incidents, metric, selected, replay?.detail, route]);
+
+  // A new journey: frame its whole route.
+  const routeStops = route?.stops;
+  useEffect(() => {
+    const m = map.current;
+    const mapped = (routeStops ?? []).filter((s) => s.on_map && s.latitude !== null && s.longitude !== null);
+    if (!m || mapped.length === 0) return;
+    const bounds = new maplibregl.LngLatBounds([mapped[0].longitude!, mapped[0].latitude!], [mapped[0].longitude!, mapped[0].latitude!]);
+    for (const s of mapped) bounds.extend([s.longitude!, s.latitude!]);
+    m.fitBounds(bounds, { padding: compact ? 16 : 50, maxZoom: 10, duration: 700 });
+  }, [routeStops, compact]);
 
   // Each replay frame: only the four small replay sources change.
   function drawReplay() {

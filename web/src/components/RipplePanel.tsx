@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { Link } from "react-router-dom";
 
 import type { IncidentDetail, LinkedIncident } from "../api";
 import { clock, duration, num, placeName } from "../format";
@@ -131,7 +132,13 @@ export function RipplePanel({
               <span className="mono">{clock(e.time)}</span>
               <i className={e.seq === 1 ? "tl-dot primary" : "tl-dot ring"} />
               <p>
-                <span className="mono strong">{e.headcode}</span>
+                <Link
+                  className="mono strong train-link"
+                  to={{ pathname: "/journeys", search: `?day=${detail.day}&headcode=${e.headcode}&train=${e.train_id}` }}
+                  title="Why was this train late?"
+                >
+                  {e.headcode}
+                </Link>
                 {e.operator && <span className="muted"> {e.operator}</span>}{" "}
                 <span className="delay-text strong">+{e.gain_min} min</span>
                 {e.seq === 1 && <span className="tag">opened it</span>}

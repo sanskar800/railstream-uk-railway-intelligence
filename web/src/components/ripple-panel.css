@@ -23,3 +23,5 @@
 @media (prefers-reduced-motion: reduce) {
   .ripple-events li { transition: none; }
 }
+.train-link { color: var(--ink); text-decoration: underline; text-decoration-color: #f3d5bf; text-underline-offset: 3px; }
+.train-link:hover { text-decoration-color: #ea580c; }

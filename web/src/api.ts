@@ -101,6 +101,78 @@ export interface IncidentDetail extends Incident {
   events: IncidentEvent[];
 }
 
+export interface JourneyCandidate {
+  train_id: string;
+  headcode: string;
+  operator: string | null;
+  origin: { name: string; crs: string | null; time: string };
+  destination: { name: string; crs: string | null; time: string };
+  reports: number;
+}
+
+export interface JourneyStop {
+  seq: number;
+  stanox: string;
+  name: string;
+  crs: string | null;
+  event: "ARRIVAL" | "DEPARTURE";
+  planned: string;
+  public: string | null;
+  actual: string;
+  platform: string | null;
+  delay_min: number;
+  public_delay_min: number | null;
+  gained_min: number;
+  recovered_min: number;
+  latitude: number | null;
+  longitude: number | null;
+  on_map: boolean;
+}
+
+export interface JourneyLoss {
+  seq: number;
+  stanox: string;
+  name: string;
+  crs: string | null;
+  time: string;
+  gain_min: number;
+  delay_min: number;
+  late_start: boolean;
+  in_gold: boolean;
+  incident: {
+    stanox: string;
+    cluster_start: string;
+    cluster_end: string;
+    role: "started" | "started_earlier" | "caught";
+    primary_headcode: string;
+    primary_gain_min: number;
+    trains: number;
+    knock_on_min: number;
+  } | null;
+}
+
+export interface Journey {
+  train_id: string;
+  headcode: string;
+  operator: string | null;
+  toc_id: string;
+  day: string;
+  starts_with_departure: boolean;
+  origin: JourneyStop;
+  last_report: JourneyStop;
+  has_public_times: boolean;
+  breakdown: {
+    start_delay_min: number;
+    lost_min: number;
+    recovered_min: number;
+    small_steps_min: number;
+    final_delay_min: number;
+  };
+  losses: JourneyLoss[];
+  recoveries: { seq: number; name: string; crs: string | null; time: string; recovered_min: number }[];
+  stops: JourneyStop[];
+}
+
 export interface OperatorRank {
   rank: number;
   toc_id: string;
@@ -155,6 +227,8 @@ export const api = {
   incidents: (day?: string, limit = 20) => get<Incident[]>("/incidents", { day, limit }),
   incident: (stanox: string, start: string) =>
     get<IncidentDetail>(`/incidents/${encodeURIComponent(stanox)}/${encodeURIComponent(start)}`),
+  journeys: (headcode: string, day?: string) => get<JourneyCandidate[]>("/journeys", { headcode, day }),
+  journey: (trainId: string, day?: string) => get<Journey>(`/journeys/${encodeURIComponent(trainId)}`, { day }),
   operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
   station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
 };
