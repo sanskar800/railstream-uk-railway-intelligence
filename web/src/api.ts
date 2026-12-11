@@ -173,6 +173,36 @@ export interface Journey {
   stops: JourneyStop[];
 }
 
+export type RankingKind = "operators" | "stations" | "delay";
+
+export interface RankingRow {
+  key: string;
+  name: string;
+  crs: string | null;
+  group: string | null;
+  rank: number;
+  previous_rank: number | null;
+  movement: number | null; // positive = moved towards rank 1
+  value: number; // on-time % (operators, stations) or minutes of delay created (delay)
+  previous_value: number | null;
+  arrivals?: number;
+  avg_delay_min?: number;
+  passenger_delay_min?: number;
+  late_start_share_pct?: number | null;
+  trend: (number | null)[];
+}
+
+export interface Rankings {
+  kind: RankingKind;
+  day: string;
+  period_days: number;
+  period: [string, string];
+  previous_period: [string, string];
+  min_arrivals: number | null;
+  trend_days: string[];
+  rows: RankingRow[];
+}
+
 export interface OperatorRank {
   rank: number;
   toc_id: string;
@@ -229,6 +259,7 @@ export const api = {
     get<IncidentDetail>(`/incidents/${encodeURIComponent(stanox)}/${encodeURIComponent(start)}`),
   journeys: (headcode: string, day?: string) => get<JourneyCandidate[]>("/journeys", { headcode, day }),
   journey: (trainId: string, day?: string) => get<Journey>(`/journeys/${encodeURIComponent(trainId)}`, { day }),
+  rankings: (kind: RankingKind, period: number, day?: string) => get<Rankings>("/rankings", { kind, period, day }),
   operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
   station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
 };
