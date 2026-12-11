@@ -37,8 +37,10 @@ py() { git ls-files "$@" | grep -E '\.(py|json)$'; }
 
 # Processing VM
 check railstream-airflow-1 /opt/railstream $(py trust orchestration | grep -v '^orchestration/dags/')
+# Spark runs streaming/, trust/ and contracts/. The image also holds ingest/ (copied for the
+# package install), but nothing Spark runs imports it: a bridge change must not flag Spark stale.
 for c in railstream-spark-bronze-1 railstream-spark-silver-1 railstream-spark-connect-1; do
-  check "$c" /app $(py streaming trust ingest contracts)
+  check "$c" /app $(py streaming trust contracts)
 done
 check railstream-api-1 /app $(py serve)
 # Capture VM (the bridge image holds only ingest/)
