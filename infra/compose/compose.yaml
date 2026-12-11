@@ -311,6 +311,7 @@ services:
       VIEWER_S3_SECRET_KEY: ${VIEWER_S3_SECRET_KEY:-railstream-viewer-local-secret}
       API_DUCKDB_MEMORY: 512MB
       API_CACHE_TTL_S: "300"
+      API_CACHE_WARM: "1"      # keep the live day's common requests warm
     ports:
       - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
     depends_on:

@@ -101,3 +101,26 @@ def test_frontend_routes_serve_the_app_and_api_typos_stay_404(tmp_path):
         assert c.get("/api/no-such-endpoint").status_code == 404
         assert "not for the web" not in c.get("/../secret.txt").text
         assert "not for the web" not in c.get("/%2e%2e/secret.txt").text
+
+
+def test_refresh_recomputes_whatever_the_age_and_ttl_can_be_longer():
+    now = [0.0]
+    cache = TTLCache(ttl_s=10, clock=lambda: now[0])
+    calls = []
+    compute = lambda: calls.append(1) or len(calls)  # noqa: E731
+    assert cache.get(("a",), compute) == 1
+    assert cache.refresh(("a",), compute) == 2  # the warmer: new value now
+    now[0] = 15
+    assert cache.get(("a",), compute, ttl_s=3600) == 2  # a final day keeps its value
+    assert cache.get(("a",), compute) == 3
+
+
+def test_responses_are_compressed_and_assets_cached_for_a_year(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "assets" / "app-abc123.js").write_text("console.log(1);" * 200)
+    with TestClient(create_app(lake=FakeLake(), cache_ttl_s=60, web_dir=str(tmp_path))) as c:
+        js = c.get("/assets/app-abc123.js", headers={"Accept-Encoding": "gzip"})
+        assert js.headers["content-encoding"] == "gzip"
+        assert "immutable" in js.headers["cache-control"]
+        assert "no-cache" in c.get("/").headers["cache-control"]  # new builds show at once

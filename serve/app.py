@@ -9,29 +9,47 @@ pulse, hotspots, incidents, operator rankings, stations; `day` defaults to the l
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path as FilePath
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from serve import gold
 from serve.cache import TTLCache
 
+log = logging.getLogger("railstream.api")
+# Gold rebuilds the last 3 UK days every 15 minutes (ADR-018); older days no longer change.
+REBUILD_WINDOW_DAYS = 3
+FINAL_DAY_TTL_S = 6 * 3600
+WARM_EVERY_S = 240  # under the 300 s TTL, so the live day's common requests never go cold
+
 UNOFFICIAL = (
     "Unofficial; built on open data. Not affiliated with Network Rail or any train operator."
 )
 
 
-def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None = None) -> FastAPI:
+def create_app(
+    lake=None,
+    cache_ttl_s: float | None = None,
+    web_dir: str | None = None,
+    warm: bool | None = None,
+) -> FastAPI:
     """`lake` is injected in tests; in production it is created at startup."""
     state = {"lake": lake}
     cache = TTLCache(
         cache_ttl_s if cache_ttl_s is not None else float(os.environ.get("API_CACHE_TTL_S", "300"))
     )
+
+    warm = warm if warm is not None else os.environ.get("API_CACHE_WARM") == "1"
+    stop = threading.Event()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -39,7 +57,10 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
             from serve.lake import Lake
 
             state["lake"] = Lake()
+        if warm:
+            threading.Thread(target=warm_loop, daemon=True, name="cache-warmer").start()
         yield
+        stop.set()
 
     app = FastAPI(
         title="RailStream API",
@@ -50,6 +71,15 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
         redoc_url=None,
         lifespan=lifespan,
     )
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)  # JSON and the app shrink 3-4x
+
+    @app.middleware("http")
+    async def cache_headers(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/assets/"):  # content-hashed names: safe to keep a year
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
     def lake_query(sql: str, params: list | None = None) -> list[dict]:
         try:
@@ -75,19 +105,55 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
     def resolve(day: date | None) -> date:
         return day or cache.get(("latest_day",), lambda: gold.latest_day(lake_query))
 
-    def cached(key: tuple, compute):
-        return cache.get(key, compute)
+    # One registry for routes and the warmer, so both use the same cache keys.
+    compute = {
+        "days": lambda: gold.days(lake_query),
+        "pulse": lambda d: gold.pulse(lake_query, d),
+        "hotspots": lambda d, hour, limit: gold.hotspots(lake_query, d, hour, limit),
+        "incidents": lambda d, limit: gold.incidents(lake_query, d, limit),
+        "operators": lambda d, n, m: gold.operator_rankings(lake_query, d, n, m),
+    }
+
+    def ttl_for(args: tuple) -> float | None:
+        """Days older than the rebuild window are final: keep them for hours, not minutes."""
+        today = datetime.now(ZoneInfo("Europe/London")).date()
+        if (
+            args
+            and isinstance(args[0], date)
+            and args[0] < today - timedelta(days=REBUILD_WINDOW_DAYS)
+        ):
+            return FINAL_DAY_TTL_S
+        return None
+
+    def cached(name: str, *args):
+        return cache.get((name, *args), lambda: compute[name](*args), ttl_for(args))
+
+    def warm_loop() -> None:
+        """Recompute the live day's common requests before they expire (Pulse and Map)."""
+        while not stop.is_set():
+            try:
+                d = cache.refresh(("latest_day",), lambda: gold.latest_day(lake_query))
+                keys = [
+                    ("days",), ("pulse", d), ("hotspots", d, None, 40), ("hotspots", d, None, 100),
+                    ("incidents", d, 5), ("incidents", d, 12), ("operators", d, 14, 300),
+                    *[("hotspots", d, h, 100) for h in range(24)],
+                ]  # fmt: skip
+                for key in keys:
+                    cache.refresh(key, lambda k=key: compute[k[0]](*k[1:]))
+            except Exception:  # the next round tries again; requests still compute on demand
+                log.exception("cache warming failed")
+            stop.wait(WARM_EVERY_S)
 
     Day = Query(None, description="UK local date (YYYY-MM-DD); default: the latest day in gold")
 
     @app.get("/api/days", tags=["gold"], summary="The first and last day with data")
     def days() -> dict:
-        return cached(("days",), lambda: gold.days(lake_query))
+        return cached("days")
 
     @app.get("/api/pulse", tags=["gold"], summary="Headline numbers for one day")
     def pulse(day: date | None = Day) -> dict:
         d = resolve(day)
-        return cached(("pulse", d), lambda: gold.pulse(lake_query, d))
+        return cached("pulse", d)
 
     @app.get("/api/hotspots", tags=["gold"], summary="Where delay was created")
     def hotspots(
@@ -98,14 +164,12 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
         limit: int = Query(25, ge=1, le=100),
     ) -> list[dict]:
         d = resolve(day)
-        return cached(
-            ("hotspots", d, hour, limit), lambda: gold.hotspots(lake_query, d, hour, limit)
-        )
+        return cached("hotspots", d, hour, limit)
 
     @app.get("/api/incidents", tags=["gold"], summary="Knock-on incident clusters")
     def incidents(day: date | None = Day, limit: int = Query(20, ge=1, le=100)) -> list[dict]:
         d = resolve(day)
-        return cached(("incidents", d, limit), lambda: gold.incidents(lake_query, d, limit))
+        return cached("incidents", d, limit)
 
     @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
     def operator_rankings(
@@ -114,8 +178,7 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
         min_arrivals: int = Query(300, ge=0, le=100_000),
     ) -> list[dict]:
         d = resolve(day)
-        key = ("operators", d, days, min_arrivals)
-        return cached(key, lambda: gold.operator_rankings(lake_query, d, days, min_arrivals))
+        return cached("operators", d, days, min_arrivals)
 
     @app.get("/api/stations/{code}", tags=["gold"], summary="One location's day (CRS or STANOX)")
     def station(
@@ -123,11 +186,15 @@ def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None 
         day: date | None = Day,
     ) -> dict:
         d = resolve(day)
-        location = cached(("location", code.upper()), lambda: gold.find_location(lake_query, code))
+        location = cache.get(
+            ("location", code.upper()), lambda: gold.find_location(lake_query, code)
+        )
         if location is None:
             raise HTTPException(status_code=404, detail="No such location.")
-        return cached(
-            ("station", location["stanox"], d), lambda: gold.station(lake_query, location, d)
+        return cache.get(
+            ("station", location["stanox"], d),
+            lambda: gold.station(lake_query, location, d),
+            ttl_for((d,)),
         )
 
     # The product frontend (web/, built into the image): static assets, and index.html for every

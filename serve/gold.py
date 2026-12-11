@@ -34,33 +34,53 @@ def latest_day(q) -> date:
     return date.fromisoformat(days(q)["last_day"])
 
 
-def _headline(q, day: date) -> dict:
-    row = q(
-        f"""
-        SELECT
-          (SELECT sum(arrivals) FROM {PUNCTUALITY} WHERE local_date = $day) AS arrivals,
-          (SELECT sum(on_time_arrivals) FROM {PUNCTUALITY} WHERE local_date = $day) AS on_time,
-          (SELECT sum(delay_gained_min) FROM {HOTSPOTS} WHERE local_date = $day) AS delay,
-          (SELECT sum(passenger_delay_gained_min) FROM {HOTSPOTS} WHERE local_date = $day) AS pax,
-          (SELECT sum(origin_delay_min) FROM {HOTSPOTS} WHERE local_date = $day) AS late_starts,
-          (SELECT count(*) FROM {REACTIONARY} WHERE local_date = $day) AS clusters,
-          (SELECT sum(reactionary_trains) FROM {REACTIONARY} WHERE local_date = $day) AS ko_trains,
-          (SELECT sum(reactionary_delay_min) FROM {REACTIONARY} WHERE local_date = $day) AS ko_min
-        """.replace("$day", "?"),
-        [day] * 8,
-    )[0]
-    return {k: (v or 0) for k, v in row.items()}
-
-
 def pulse(q, day: date) -> dict:
-    now, before = _headline(q, day), _headline(q, day - timedelta(days=7))
-    hours = q(
-        f"SELECT local_hour AS hour, sum(delay_gained_min) AS delay, "
-        f"sum(passenger_delay_gained_min) AS passenger_delay FROM {HOTSPOTS} "
-        "WHERE local_date = ? GROUP BY local_hour ORDER BY local_hour",
-        [day],
+    """Headline numbers for `day` and the same weekday a week earlier: one grouped query per gold
+    table (each Iceberg scan costs a metadata and file round trip; 17 small ones took ~3 s)."""
+    week = day - timedelta(days=7)
+    days = [day, week]
+    punctuality = {
+        r["local_date"]: r
+        for r in q(
+            f"SELECT local_date, sum(arrivals) AS arrivals, sum(on_time_arrivals) AS on_time "
+            f"FROM {PUNCTUALITY} WHERE local_date IN (?, ?) GROUP BY local_date",
+            days,
+        )
+    }
+    hourly = q(
+        f"SELECT local_date, local_hour AS hour, sum(delay_gained_min) AS delay, "
+        f"sum(passenger_delay_gained_min) AS pax, sum(coalesce(origin_delay_min, 0)) AS late "
+        f"FROM {HOTSPOTS} WHERE local_date IN (?, ?) GROUP BY local_date, local_hour",
+        days,
     )
-    by_hour = {h["hour"]: h for h in hours}
+    knock_on = {
+        r["local_date"]: r
+        for r in q(
+            f"SELECT local_date, count(*) AS clusters, sum(reactionary_trains) AS trains, "
+            f"sum(reactionary_delay_min) AS minutes FROM {REACTIONARY} "
+            "WHERE local_date IN (?, ?) GROUP BY local_date",
+            days,
+        )
+    }
+
+    def totals(d: date) -> dict:
+        key = d.isoformat()
+        hours = [h for h in hourly if h["local_date"] == key]
+        p = punctuality.get(key, {})
+        k = knock_on.get(key, {})
+        return {
+            "arrivals": p.get("arrivals") or 0,
+            "on_time": p.get("on_time") or 0,
+            "delay": sum(h["delay"] or 0 for h in hours),
+            "pax": sum(h["pax"] or 0 for h in hours),
+            "late": sum(h["late"] or 0 for h in hours),
+            "clusters": k.get("clusters") or 0,
+            "ko_trains": k.get("trains") or 0,
+            "ko_min": k.get("minutes") or 0,
+            "by_hour": {h["hour"]: h for h in hours},
+        }
+
+    now, before = totals(day), totals(week)
     return {
         "day": day.isoformat(),
         "on_time_pct": pct(now["on_time"], now["arrivals"]),
@@ -68,8 +88,8 @@ def pulse(q, day: date) -> dict:
         "on_time_arrivals": now["on_time"],
         "delay_created_min": now["delay"],
         "passenger_delay_created_min": now["pax"],
-        "late_start_min": now["late_starts"],
-        "late_start_share_pct": pct(now["late_starts"], now["delay"]),
+        "late_start_min": now["late"],
+        "late_start_share_pct": pct(now["late"], now["delay"]),
         "knock_on": {
             "clusters": now["clusters"],
             "trains": now["ko_trains"],
@@ -78,13 +98,13 @@ def pulse(q, day: date) -> dict:
         "hourly": [
             {
                 "hour": h,
-                "delay_min": (by_hour.get(h) or {}).get("delay") or 0,
-                "passenger_delay_min": (by_hour.get(h) or {}).get("passenger_delay") or 0,
+                "delay_min": (now["by_hour"].get(h) or {}).get("delay") or 0,
+                "passenger_delay_min": (now["by_hour"].get(h) or {}).get("pax") or 0,
             }
             for h in range(24)
         ],
         "same_weekday_last_week": {
-            "day": (day - timedelta(days=7)).isoformat(),
+            "day": week.isoformat(),
             "on_time_pct": pct(before["on_time"], before["arrivals"]),
             "delay_created_min": before["delay"],
         },

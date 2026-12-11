@@ -17,19 +17,29 @@ class TTLCache:
         self._locks: dict[tuple, threading.Lock] = {}
         self._guard = threading.Lock()
 
-    def get(self, key: tuple, compute: Callable[[], object]) -> object:
+    def get(self, key: tuple, compute: Callable[[], object], ttl_s: float | None = None) -> object:
+        ttl = self.ttl_s if ttl_s is None else ttl_s
         entry = self._entries.get(key)
-        if entry and self.clock() - entry[0] < self.ttl_s:
+        if entry and self.clock() - entry[0] < ttl:
             return entry[1]
-        with self._guard:
-            lock = self._locks.setdefault(key, threading.Lock())
-        with lock:  # one computation per key at a time; the others wait for its result
+        with self._lock_for(key):  # one computation per key at a time; the others wait for it
             entry = self._entries.get(key)
-            if entry and self.clock() - entry[0] < self.ttl_s:
+            if entry and self.clock() - entry[0] < ttl:
                 return entry[1]
-            value = compute()
-            with self._guard:
-                if len(self._entries) >= self.max_entries:
-                    self._entries.pop(min(self._entries, key=lambda k: self._entries[k][0]))
-                self._entries[key] = (self.clock(), value)
-            return value
+            return self._store(key, compute())
+
+    def refresh(self, key: tuple, compute: Callable[[], object]) -> object:
+        """Compute and store now, whatever the age: the warmer keeps hot keys from going cold."""
+        with self._lock_for(key):
+            return self._store(key, compute())
+
+    def _lock_for(self, key: tuple) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault(key, threading.Lock())
+
+    def _store(self, key: tuple, value: object) -> object:
+        with self._guard:
+            if key not in self._entries and len(self._entries) >= self.max_entries:
+                self._entries.pop(min(self._entries, key=lambda k: self._entries[k][0]))
+            self._entries[key] = (self.clock(), value)
+        return value
