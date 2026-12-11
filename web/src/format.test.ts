@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clock, dayLabel, delayColour, hourRange, num, pctText, placeName } from "./format";
+import { clock, dayLabel, delayColour, duration, hourRange, localDay, num, pctText, placeName } from "./format";
 
 describe("format", () => {
   it("formats numbers and missing values", () => {
@@ -31,5 +31,12 @@ describe("format", () => {
     expect(delayColour(2)).toBe("#1d4ed8");
     expect(delayColour(18)).toBe("#b45309");
     expect(delayColour(29)).toBe("#c2410c");
+  });
+
+  it("finds an incident's UK day and length", () => {
+    expect(localDay("2026-07-18T23:30:00+00:00")).toBe("2026-07-19"); // BST: already the 19th
+    expect(localDay("2026-11-18T23:30:00Z")).toBe("2026-11-18");
+    expect(duration("2026-11-18T16:57:00Z", "2026-11-18T18:53:00Z")).toBe("1 h 56 min");
+    expect(duration("2026-11-18T16:57:00Z", "2026-11-18T17:32:00Z")).toBe("35 min");
   });
 });

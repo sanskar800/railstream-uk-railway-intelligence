@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
-import { api, type Incident } from "../api";
+import { api } from "../api";
 import { LazyDelayMap } from "../components/LazyDelayMap";
+import { RipplePanel } from "../components/RipplePanel";
 import { useDay } from "../day";
-import { clock, dayLabel, hourRange, num, pctText, placeName } from "../format";
+import { clock, dayLabel, hourRange, localDay, num, pctText, placeName } from "../format";
+import { timeline as replayTimeline } from "../ripple";
 import { useApi } from "../useApi";
+import { useReplayClock } from "../useReplayClock";
 import "./map-page.css";
 
 type Layer = "delay" | "late" | "knock";
@@ -15,46 +19,46 @@ const LAYERS: { id: Layer; label: string }[] = [
 ];
 const PLAY_STEP_MS = 1500;
 
-function Ripple({ incident, onClose }: { incident: Incident; onClose: () => void }) {
-  return (
-    <section className="ripple" aria-label="Ripple">
-      <div className="ripple-head">
-        <h3>Ripple · {placeName(incident.name)}</h3>
-        <button type="button" className="link-button" onClick={onClose}>Close</button>
-      </div>
-      <ol className="timeline">
-        <li>
-          <span className="mono strong">{clock(incident.cluster_start)}</span>
-          <i className="tl-dot primary" />
-          <p>Train <span className="mono strong">{incident.primary_headcode}</span> loses {num(incident.primary_delay_min)} min here. The incident opens.</p>
-        </li>
-        <li>
-          <span />
-          <i className="tl-dot ring" />
-          <p><span className="strong">{num(incident.reactionary_trains)} more trains</span> lose 3+ min at the same place, each within 30 min of the last.</p>
-        </li>
-        <li>
-          <span className="mono strong">{clock(incident.cluster_end)}</span>
-          <i className="tl-dot end" />
-          <p>The incident closes: <span className="strong delay-text">{num(incident.reactionary_delay_min)} min</span> of knock-on delay over {num(incident.delay_events)} delay events ({num(incident.passenger_reactionary_delay_min)} min on passenger trains).</p>
-        </li>
-      </ol>
-      {!incident.on_map && <p className="small muted">This location has no public coordinates, so the ripple cannot be drawn on the map.</p>}
-    </section>
-  );
-}
-
 export function MapPage() {
   const [day] = useDay();
   const [layer, setLayer] = useState<Layer>("delay");
   const [hour, setHour] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [selected, setSelected] = useState<string | undefined>();
-  const [ripple, setRipple] = useState<Incident | null>(null);
+  // The incident being replayed lives in the URL (?incident=STANOX@start), so it can be shared.
+  const [params, setParams] = useSearchParams();
+  const incidentParam = params.get("incident");
+  const incidentKey = useMemo(() => {
+    const at = incidentParam?.indexOf("@") ?? -1;
+    return incidentParam && at > 0 ? { stanox: incidentParam.slice(0, at), start: incidentParam.slice(at + 1) } : null;
+  }, [incidentParam]);
+  const openIncident = (stanox: string, start: string) => {
+    const next = new URLSearchParams(params);
+    next.set("incident", `${stanox}@${start}`);
+    const day = localDay(start);
+    if (params.get("day") && params.get("day") !== day) next.set("day", day); // a link across midnight
+    setParams(next);
+  };
+  const closeIncident = () => {
+    const next = new URLSearchParams(params);
+    next.delete("incident");
+    setParams(next);
+  };
 
   const pulse = useApi(() => api.pulse(day), [day]);
   const hotspots = useApi(() => api.hotspots(day, hour ?? undefined, 100), [day, hour]);
   const incidents = useApi(() => api.incidents(day, 12), [day]);
+  const incident = useApi(
+    () => (incidentKey ? api.incident(incidentKey.stanox, incidentKey.start) : Promise.resolve(undefined)),
+    [incidentKey?.stanox, incidentKey?.start],
+  );
+  const detail = incidentKey ? incident.data : undefined;
+  const timeline = useMemo(() => (detail ? replayTimeline(detail) : undefined), [detail]);
+  const clockState = useReplayClock(timeline?.total, detail);
+  const replay = useMemo(
+    () => (detail && timeline ? { detail, timeline, elapsed: clockState.elapsed } : null),
+    [detail, timeline, clockState.elapsed],
+  );
   const station = useApi(
     () => (selected ? api.station(selected, day) : Promise.resolve(undefined)),
     [selected, day],
@@ -63,9 +67,16 @@ export function MapPage() {
   useEffect(() => {
     setHour(null);
     setSelected(undefined);
-    setRipple(null);
     setPlaying(false);
+    // A replay from another day no longer belongs on this one.
+    if (day && incidentKey && localDay(incidentKey.start) !== day) closeIncident();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day]);
+
+  // The day replay and an incident replay never run together.
+  useEffect(() => {
+    if (clockState.playing) setPlaying(false);
+  }, [clockState.playing]);
 
   // Replay the day: step through the hours.
   useEffect(() => {
@@ -103,13 +114,13 @@ export function MapPage() {
           metric={layer === "late" ? "late_start_min" : "delay_min"}
           selected={selected}
           onSelect={(stanox) => setSelected(stanox)}
-          ripple={ripple}
+          replay={replay}
         />
 
         <div className="replay">
           <div className="replay-head">
             <div className="replay-controls">
-              <button type="button" className="play" aria-label={playing ? "Pause replay" : "Replay the day hour by hour"} onClick={() => setPlaying((p) => !p)}>
+              <button type="button" className="play" aria-label={playing ? "Pause replay" : "Replay the day hour by hour"} onClick={() => { if (clockState.playing) clockState.toggle(); setPlaying((p) => !p); }}>
                 {playing ? (
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" fill="#14171B" /><rect x="9.5" y="2.5" width="3" height="11" fill="#14171B" /></svg>
                 ) : (
@@ -159,7 +170,7 @@ export function MapPage() {
               <div className="station-incidents">
                 <p className="small strong">Knock-on incidents here</p>
                 {s.incidents.map((i) => (
-                  <button key={i.cluster_start} type="button" className="incident-button" onClick={() => setRipple(i)}>
+                  <button key={i.cluster_start} type="button" className="incident-button" onClick={() => openIncident(i.stanox, i.cluster_start)}>
                     <span className="mono">{clock(i.cluster_start)}</span>
                     <span>started by <span className="mono strong">{i.primary_headcode}</span></span>
                     <span className="delay-text strong">{num(i.reactionary_delay_min)} min</span>
@@ -175,13 +186,29 @@ export function MapPage() {
           </section>
         )}
 
-        {ripple ? (
-          <Ripple incident={ripple} onClose={() => setRipple(null)} />
+        {incidentKey && incident.error ? (
+          <section className="ripple">
+            <p className="small">This incident could not be loaded ({incident.error}).</p>
+            <button type="button" className="link-button" onClick={closeIncident}>Close</button>
+          </section>
+        ) : incidentKey && !(detail && timeline) ? (
+          <section className="ripple"><p className="small muted">Loading the incident…</p></section>
+        ) : detail && timeline ? (
+          <RipplePanel
+            detail={detail}
+            timeline={timeline}
+            elapsed={clockState.elapsed}
+            playing={clockState.playing}
+            onPlay={clockState.toggle}
+            onSeek={clockState.seek}
+            onOpen={(i) => openIncident(i.stanox, i.cluster_start)}
+            onClose={closeIncident}
+          />
         ) : (
           <section className="incident-list">
             <h3>Biggest knock-on incidents</h3>
             {(incidents.data ?? []).slice(0, 6).map((i) => (
-              <button key={`${i.stanox}-${i.cluster_start}`} type="button" className="incident-button" onClick={() => { setRipple(i); if (i.on_map) setSelected(i.stanox); }}>
+              <button key={`${i.stanox}-${i.cluster_start}`} type="button" className="incident-button" onClick={() => { openIncident(i.stanox, i.cluster_start); if (i.on_map) setSelected(i.stanox); }}>
                 <span className="strong">{placeName(i.name)}</span>
                 <span className="mono">{clock(i.cluster_start)}</span>
                 <span className="delay-text strong">{num(i.reactionary_delay_min)} min</span>

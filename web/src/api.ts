@@ -48,6 +48,59 @@ export interface Incident {
   on_map: boolean;
 }
 
+/** Another incident the same train was part of (where the delay came from or went on to). */
+export interface LinkedIncident {
+  stanox: string;
+  name: string;
+  crs: string | null;
+  cluster_start: string;
+  time: string;
+  gain_min: number;
+  latitude: number | null;
+  longitude: number | null;
+  on_map: boolean;
+}
+
+export interface IncidentEvent {
+  seq: number;
+  train_id: string;
+  headcode: string;
+  toc_id: string;
+  operator: string | null;
+  is_passenger: boolean;
+  is_primary_train: boolean;
+  time: string;
+  gain_min: number;
+  delay_min: number;
+  later_gain_min: number;
+  later_recovered_min: number;
+  went_to: {
+    stanox: string;
+    name: string;
+    crs: string | null;
+    time: string;
+    delay_min: number;
+    public_delay_min: number | null;
+    latitude: number | null;
+    longitude: number | null;
+    on_map: boolean;
+  };
+  came_from: LinkedIncident | null;
+  went_on_to: LinkedIncident | null;
+}
+
+export interface IncidentDetail extends Incident {
+  day: string;
+  spread: {
+    trains: number;
+    places_reached: number;
+    late_at_last_report: number;
+    minutes_late_at_last_report: number;
+    trains_in_later_incidents: number;
+  };
+  events: IncidentEvent[];
+}
+
 export interface OperatorRank {
   rank: number;
   toc_id: string;
@@ -100,6 +153,8 @@ export const api = {
   pulse: (day?: string) => get<Pulse>("/pulse", { day }),
   hotspots: (day?: string, hour?: number, limit = 25) => get<Hotspot[]>("/hotspots", { day, hour, limit }),
   incidents: (day?: string, limit = 20) => get<Incident[]>("/incidents", { day, limit }),
+  incident: (stanox: string, start: string) =>
+    get<IncidentDetail>(`/incidents/${encodeURIComponent(stanox)}/${encodeURIComponent(start)}`),
   operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
   station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
 };

@@ -45,3 +45,13 @@ export function delayColour(minutes: number): string {
   if (minutes < 25) return "#b45309";
   return "#c2410c";
 }
+
+/** The UK local date (YYYY-MM-DD) of an ISO timestamp: an incident's day. */
+export const localDay = (iso: string): string =>
+  new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+
+/** "1 h 56 min" / "35 min" between two ISO timestamps. */
+export function duration(fromIso: string, toIso: string): string {
+  const minutes = Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 60000);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+}

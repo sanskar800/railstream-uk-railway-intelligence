@@ -4,14 +4,24 @@ import "./map.css";
 import maplibregl, { type GeoJSONSource, type Map as MapLibre } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 
-import type { Hotspot, Incident } from "../api";
+import type { Hotspot, Incident, IncidentDetail } from "../api";
 import { placeName } from "../format";
+import { rippleFrame, type Timeline } from "../ripple";
 
 // OpenFreeMap: open-source vector tiles, no API key. Its style carries no attribution, but the
 // OpenStreetMap data licence (ODbL) requires one, so it is added here.
 const STYLE = "https://tiles.openfreemap.org/styles/dark";
 const ATTRIBUTION = "© OpenStreetMap contributors · OpenMapTiles · OpenFreeMap";
 const GB_BOUNDS: [[number, number], [number, number]] = [[-6.6, 49.8], [1.9, 58.8]];
+const EMPTY = { type: "FeatureCollection" as const, features: [] };
+// Lateness where a train's arc lands, on the dark map: blue under 5 min, amber to 24, orange-red.
+const LATE_COLOUR = ["step", ["get", "late"], "#60a5fa", 5, "#fbbf24", 25, "#f97316"] as unknown as string;
+
+export interface Replay {
+  detail: IncidentDetail;
+  timeline: Timeline;
+  elapsed: number;
+}
 
 type Metric = "delay_min" | "late_start_min";
 
@@ -54,7 +64,7 @@ export function DelayMap({
   compact = false,
   selected,
   onSelect,
-  ripple,
+  replay,
 }: {
   hotspots: Hotspot[];
   incidents?: Incident[];
@@ -62,13 +72,13 @@ export function DelayMap({
   compact?: boolean;
   selected?: string;
   onSelect?: (stanox: string) => void;
-  ripple?: Incident | null;
+  replay?: Replay | null;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
   const ready = useRef(false);
-  const latest = useRef({ hotspots, incidents, metric, selected, ripple });
-  latest.current = { hotspots, incidents, metric, selected, ripple };
+  const latest = useRef({ hotspots, incidents, metric, selected, replay });
+  latest.current = { hotspots, incidents, metric, selected, replay };
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
@@ -86,18 +96,14 @@ export function DelayMap({
     m.on("load", () => {
       m.addSource("hotspots", { type: "geojson", data: hotspotFeatures([], "delay_min") });
       m.addSource("incidents", { type: "geojson", data: incidentFeatures([]) });
-      m.addSource("ripple", { type: "geojson", data: incidentFeatures([]) });
+      for (const id of ["replay-arcs", "replay-landings", "replay-pulses", "replay-core"]) {
+        m.addSource(id, { type: "geojson", data: EMPTY });
+      }
       m.addLayer({
         id: "incident-rings",
         type: "circle",
         source: "incidents",
         paint: { "circle-radius": 30, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#fb923c", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.8 },
-      });
-      m.addLayer({
-        id: "ripple-ring",
-        type: "circle",
-        source: "ripple",
-        paint: { "circle-radius": 0, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#fb923c", "circle-stroke-width": 2, "circle-stroke-opacity": 0 },
       });
       m.addLayer({
         id: "hotspot-circles",
@@ -126,6 +132,48 @@ export function DelayMap({
         m.on("mouseenter", "hotspot-circles", () => (m.getCanvas().style.cursor = "pointer"));
         m.on("mouseleave", "hotspot-circles", () => (m.getCanvas().style.cursor = ""));
       }
+      // The replay, above everything: arcs to where each delayed train got to, their landing
+      // points, the rings as each train loses time, and the incident growing at the centre.
+      m.addLayer({
+        id: "replay-arcs",
+        type: "line",
+        source: "replay-arcs",
+        layout: { "line-cap": "round" },
+        paint: { "line-color": LATE_COLOUR, "line-width": ["case", ["get", "primary"], 3, 1.8], "line-opacity": 0.85 },
+      });
+      m.addLayer({
+        id: "replay-landings",
+        type: "circle",
+        source: "replay-landings",
+        paint: { "circle-radius": 4.5, "circle-color": LATE_COLOUR, "circle-stroke-color": "#0f1b26", "circle-stroke-width": 1 },
+      });
+      m.addLayer({
+        id: "replay-pulses",
+        type: "circle",
+        source: "replay-pulses",
+        paint: {
+          "circle-radius": ["get", "radius"],
+          "circle-color": "rgba(0,0,0,0)",
+          "circle-stroke-color": ["case", ["get", "primary"], "#ef4444", "#fbbf24"],
+          "circle-stroke-width": 2.5,
+          "circle-stroke-opacity": ["get", "opacity"],
+        },
+      });
+      m.addLayer({
+        id: "replay-core",
+        type: "circle",
+        source: "replay-core",
+        paint: { "circle-radius": ["get", "radius"], "circle-color": "#ea580c", "circle-opacity": 0.85, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 },
+      });
+      if (!compact) {
+        m.addLayer({
+          id: "replay-labels",
+          type: "symbol",
+          source: "replay-landings",
+          layout: { "text-field": ["get", "label"], "text-size": 11, "text-offset": [0, 1.2], "text-font": ["Noto Sans Regular"] },
+          paint: { "text-color": "#e7edf3", "text-halo-color": "#0f1b26", "text-halo-width": 1.5 },
+        });
+      }
       ready.current = true;
       sync();
     });
@@ -141,33 +189,47 @@ export function DelayMap({
   function sync() {
     const m = map.current;
     if (!m || !ready.current) return;
-    const { hotspots: h, incidents: inc, metric: met, selected: sel, ripple: rip } = latest.current;
+    const { hotspots: h, incidents: inc, metric: met, selected: sel, replay: rep } = latest.current;
     (m.getSource("hotspots") as GeoJSONSource).setData(hotspotFeatures(h, met));
-    (m.getSource("incidents") as GeoJSONSource).setData(incidentFeatures(inc));
-    (m.getSource("ripple") as GeoJSONSource).setData(incidentFeatures(rip ? [rip] : []));
+    (m.getSource("incidents") as GeoJSONSource).setData(incidentFeatures(rep ? [] : inc));
+    // While an incident replays, the day's hotspots step back so the spread stands out.
+    m.setPaintProperty("hotspot-circles", "circle-opacity", rep ? 0.12 : 0.55);
+    m.setPaintProperty("hotspot-circles", "circle-stroke-opacity", rep ? 0.25 : 1);
+    if (m.getLayer("hotspot-labels")) m.setPaintProperty("hotspot-labels", "text-opacity", rep ? 0.3 : 1);
+    drawReplay();
     m.setPaintProperty("hotspot-circles", "circle-stroke-color", ["case", ["==", ["get", "stanox"], sel ?? ""], "#ffffff", "#fbbf24"]);
     m.setPaintProperty("hotspot-circles", "circle-stroke-width", ["case", ["==", ["get", "stanox"], sel ?? ""], 2.5, 1]);
   }
 
-  useEffect(sync, [hotspots, incidents, metric, selected, ripple]);
+  useEffect(sync, [hotspots, incidents, metric, selected, replay?.detail]);
 
-  // Ripple: rings expand from the incident's location while it is selected.
+  // Each replay frame: only the four small replay sources change.
+  function drawReplay() {
+    const m = map.current;
+    if (!m || !ready.current) return;
+    const rep = latest.current.replay;
+    const frame = rep ? rippleFrame(rep.detail, rep.timeline, rep.elapsed) : null;
+    (m.getSource("replay-arcs") as GeoJSONSource).setData(frame?.arcs ?? EMPTY);
+    (m.getSource("replay-landings") as GeoJSONSource).setData(frame?.landings ?? EMPTY);
+    (m.getSource("replay-pulses") as GeoJSONSource).setData(frame?.pulses ?? EMPTY);
+    (m.getSource("replay-core") as GeoJSONSource).setData(frame?.core ?? EMPTY);
+  }
+
+  useEffect(drawReplay, [replay]);
+
+  // A new incident: frame it together with every place its trains reached.
+  const detail = replay?.detail;
   useEffect(() => {
-    if (!ripple) return;
-    let frame = 0;
-    const started = performance.now();
-    const tick = (now: number) => {
-      const m = map.current;
-      if (m && ready.current && m.getLayer("ripple-ring")) {
-        const phase = ((now - started) % 2200) / 2200;
-        m.setPaintProperty("ripple-ring", "circle-radius", 8 + 80 * phase);
-        m.setPaintProperty("ripple-ring", "circle-stroke-opacity", 0.9 * (1 - phase));
+    const m = map.current;
+    if (!m || !detail || !detail.on_map || detail.latitude === null || detail.longitude === null) return;
+    const bounds = new maplibregl.LngLatBounds([detail.longitude, detail.latitude], [detail.longitude, detail.latitude]);
+    for (const e of detail.events) {
+      if (e.went_to.on_map && e.went_to.longitude !== null && e.went_to.latitude !== null) {
+        bounds.extend([e.went_to.longitude, e.went_to.latitude]);
       }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [ripple]);
+    }
+    m.fitBounds(bounds, { padding: compact ? 16 : 70, maxZoom: 9, duration: 900 });
+  }, [detail, compact]);
 
   return <div ref={container} className={compact ? "delay-map compact" : "delay-map"} role="img" aria-label="Map of Great Britain with circles sized by delay created at each station" />;
 }
