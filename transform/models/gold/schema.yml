@@ -82,6 +82,30 @@ models:
       - name: reactionary_delay_min
         description: Minutes gained by other trains at the same location while the cluster was open.
 
+  - name: incident_events
+    description: >
+      Every delay event inside each incident cluster of gold.reactionary_delay, in order, and
+      where each delayed train carried its delay afterwards (docs/metrics.md §6b). An INFERENCE,
+      not official attribution; same limitations as reactionary_delay.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: [loc_stanox, cluster_start, event_seq]}
+      - expression_is_true:
+          arguments: {expression: "gain_min >= 3"}
+      - expression_is_true:
+          arguments: {expression: "event_ts >= cluster_start and last_ts >= event_ts"}
+      - expression_is_true:
+          arguments: {expression: "later_gain_min >= 0 and later_recovered_min >= 0"}
+      - expression_is_true:
+          arguments: {expression: "event_seq <> 1 or is_primary_train"}
+    columns:
+      - name: is_primary_train
+        description: The train that opened the cluster (its later gains here are not reactionary).
+      - name: last_stanox
+        description: The train's latest report on this journey so far (its destination once it has arrived).
+      - name: later_gain_min
+        description: Minutes the train gained after this event, anywhere on the rest of its journey.
+
   - name: locations
     description: >
       Every STANOX (latest CORPUS version) with coordinates where NaPTAN lists the station

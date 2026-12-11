@@ -1,4 +1,4 @@
-"""Rebuild the gold layer every 15 minutes: check silver's freshness, then dbt build (3 models,
+"""Rebuild the gold layer every 15 minutes: check silver's freshness, then dbt build (all models,
 all tests) over the rolling window of the last 3 UK dates (ADR-018). dbt runs in the
 image's own environment, inside this container (ADR-017)."""
 

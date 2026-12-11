@@ -9,7 +9,9 @@ with ordered as (
         m.*,
         coalesce(o.is_passenger, false) and m.headcode_class in ('1', '2', '9') as is_passenger,
         lag(m.delay_wtt_min) over train as previous_delay,
-        lag(m.actual_ts) over train as previous_ts
+        lag(m.actual_ts) over train as previous_ts,
+        -- Position in that total order: "later in the journey" for gold.incident_events.
+        row_number() over train as report_seq
     from {{ ref('stg_movements') }} as m
     left join {{ ref('operators') }} as o on o.sector_code = m.toc_id
     where {{ silver_window('m.actual_ts', before_days=2) }}

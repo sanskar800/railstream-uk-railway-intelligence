@@ -5,3 +5,10 @@ models:
     description: "Delay gained/recovered per report vs the train's previous report (metrics.md §3)."
     config:
       materialized: ephemeral
+
+  - name: int_cluster_events
+    description: >
+      Delay events grouped into incident clusters (metrics.md §6, heuristic v2), one row per
+      event. The one definition behind gold.reactionary_delay and gold.incident_events.
+    config:
+      materialized: ephemeral

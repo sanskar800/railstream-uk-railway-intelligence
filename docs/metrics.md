@@ -66,6 +66,17 @@ TRUST records what happened, not why, so reactionary delay is an **inference**. 
 - **Q1 answer:** locations ranked by `reactionary_delay_min` for clusters starting 06:00–10:00 local.
 - **Limitations (stated wherever the metric is shown):** misses delay that spreads to *other* locations along the line; can merge independent problems at busy junctions; ignores train-unit and crew links between services (those need schedule associations); the 2-hour cap splits a genuinely long disruption into several clusters, each with its own "primary" train (v1 without the cap merged a whole day at York into one incident, findings F30). Validated only as a pattern check against official attribution (findings F4): it finds about an eighth of the officially attributed reactionary share (8.8 % vs 66.5 %, findings F31), so treat it as a lower bound.
 
+### 6b. Incident detail and spread: `gold.incident_events`
+
+One row per delay event inside each §6 cluster, in order: the detail the map replays train by train (the ripple) and that "Why was my train late?" looks up. Both tables read one intermediate model (`int_cluster_events`), so the events always add up to their cluster row (dbt test `assert_incident_events_reconcile`).
+
+- **Key:** `loc_stanox`, `cluster_start`, `event_seq` (1 = the event that opened the cluster). Events are ordered by time, then train, then the train's own report order: a total order, so the same silver always gives the same primary train.
+- **Event columns:** `train_id`, `headcode`, `toc_id`, `is_passenger`, `is_primary_train` (the train that opened the cluster; its later gains in the same cluster are neither primary nor reactionary, as in §6), `event_ts`, `gain_min`, `delay_min` (the train's lateness after the event).
+- **Where the delay went (spread):** the same train's journey after the event, to its latest report so far (a gap over 6 hours starts a new journey, as in §3): `last_stanox`, `last_location_name`, `last_crs`, `last_ts`, `last_delay_min` (working timetable), `last_delay_gbtt_min` (public timetable, when the last report is a passenger stop), `later_gain_min` and `later_recovered_min` (steps of 3+ minutes after the event, anywhere).
+- **Spread between places:** a train that is delayed in one cluster and appears again in a later cluster elsewhere links the two. This partly answers §6's first limitation; it remains an inference about the same train, never about unit or crew links.
+- Headcodes are not unique (two trains called 1A00 ran on 18 Nov, on different lines): everything follows `train_id`.
+- For a train still running, "last" is where it is now, not its destination; the 15-minute rebuild moves it on.
+
 ## 7. Cancellations (brief Q4)
 
 - A train is **cancelled** if its latest status message is a cancellation (`0002`) not followed by a reinstatement (`0005`) for the same `train_id`.
@@ -118,3 +129,4 @@ immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 - 2026-11-24: origin late starts accepted: a train's first report gains its lateness when it is a departure; new hotspots column `origin_delay_min`. Gold rebuilt for all dates (findings F33).
 - 2026-11-25: delay gained and recovered count only steps of 3+ minutes (`delay_step_threshold_min`); 56 % of raw gains were +1-minute rounding noise (findings F33). Gold rebuilt for all dates.
 - 2026-11-26: reports with a delay of 12 hours or more are left out of delay metrics (feed artefacts, findings F34). Gold rebuilt for all dates.
+- 2026-12-11: `gold.incident_events` (§6b): every event of every cluster and where each train carried its delay. The clustering moved into `int_cluster_events`, shared with `gold.reactionary_delay`; that table is unchanged (golden day 2026-11-18: 9,937 clusters, 0 rows different).
