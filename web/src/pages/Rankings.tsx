@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api, type RankingKind, type RankingRow } from "../api";
@@ -20,6 +20,7 @@ const PERIODS = [
 ];
 const GROUPS: Record<string, string> = { long_distance: "Long distance", regional: "Regional" };
 const SHOWN = 50;
+const MOST = 500; // the API's largest page
 
 const ABOUT: Record<RankingKind, string> = {
   operators:
@@ -54,10 +55,20 @@ export function Rankings() {
   const period = PERIODS.find((p) => String(p.days) === params.get("period"))?.days ?? 7;
   const [group, setGroup] = useState<string>("all");
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [worstFirst, setWorstFirst] = useState(false);
   const [showAll, setShowAll] = useState(false);
-
-  const data = useApi(() => api.rankings(kind, period, day), [kind, period, day]);
+  // Search on the server (all 4,000+ places), after a pause in typing.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const order = worstFirst ? "worst" : "best";
+  const limit = showAll ? MOST : SHOWN;
+  const data = useApi(
+    () => api.rankings(kind, period, day, { order, q: kind === "operators" ? undefined : query || undefined, limit }),
+    [kind, period, day, order, query, limit],
+  );
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     next.set(key, value);
@@ -67,15 +78,10 @@ export function Rankings() {
 
   const r = data.data;
   const rows = useMemo(() => {
-    let list = r?.rows ?? [];
-    if (kind === "operators" && group !== "all") list = list.filter((x) => x.group === group);
-    if (kind !== "operators" && search.trim()) {
-      const s = search.trim().toLowerCase();
-      list = list.filter((x) => x.name.toLowerCase().includes(s) || (x.crs ?? "").toLowerCase() === s);
-    }
-    return worstFirst ? [...list].reverse() : list;
-  }, [r, kind, group, search, worstFirst]);
-  const shown = showAll ? rows : rows.slice(0, SHOWN);
+    const list = r?.rows ?? [];
+    return kind === "operators" && group !== "all" ? list.filter((x) => x.group === group) : list;
+  }, [r, kind, group]);
+  const shown = rows;
   const isDelay = kind === "delay";
 
   return (
@@ -129,6 +135,9 @@ export function Rankings() {
 
         {data.error && <p className="error">The rankings could not be loaded ({data.error}).</p>}
         {!r && !data.error && <div className="skeleton" style={{ height: 320 }} />}
+        {r && kind !== "operators" && (
+          <p className="small muted">{query ? `${num(r.matched)} of ${num(r.total)} match` : `${num(r.total)} ranked`}</p>
+        )}
         {r && (
           <div className="table-scroll">
             <table className="ranking-table">
@@ -180,9 +189,9 @@ export function Rankings() {
               </tbody>
             </table>
             {rows.length === 0 && <p className="muted">Nothing matches.</p>}
-            {rows.length > SHOWN && (
+            {r.matched > SHOWN && (
               <button type="button" className="link-button" onClick={() => setShowAll((s) => !s)}>
-                {showAll ? `Show the first ${SHOWN}` : `Show all ${num(rows.length)}`}
+                {showAll ? `Show the first ${SHOWN}` : r.matched > MOST ? `Show ${MOST} of ${num(r.matched)}` : `Show all ${num(r.matched)}`}
               </button>
             )}
           </div>

@@ -90,6 +90,17 @@ def test_places_rank_by_delay_created(api):
     assert r["rows"][0]["late_start_share_pct"] == 20.0 and r["rows"][0]["trend"][-1] == 100
 
 
-@pytest.mark.parametrize("params", [{"kind": "trains"}, {"period": 3}, {"period": "week"}])
+def test_search_order_and_limit_keep_the_ranks(api):
+    r = get(api, kind="delay", period=7, order="worst", limit=1)
+    assert (r["total"], r["matched"]) == (2, 2)
+    assert [(x["name"], x["rank"]) for x in r["rows"]] == [("Y STATION", 2)]
+    found = get(api, kind="delay", period=7, q="yyy")  # a CRS code
+    assert [(x["name"], x["rank"]) for x in found["rows"]] == [("Y STATION", 2)]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"kind": "trains"}, {"period": 3}, {"period": "week"}, {"order": "random"}, {"limit": 0}],
+)
 def test_bad_ranking_requests(api, params):
     assert api.get("/api/rankings", params={"day": "2026-11-18", **params}).status_code == 422

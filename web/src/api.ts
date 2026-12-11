@@ -200,6 +200,8 @@ export interface Rankings {
   previous_period: [string, string];
   min_arrivals: number | null;
   trend_days: string[];
+  total: number; // ranked in the period
+  matched: number; // after the search
   rows: RankingRow[];
 }
 
@@ -259,7 +261,8 @@ export const api = {
     get<IncidentDetail>(`/incidents/${encodeURIComponent(stanox)}/${encodeURIComponent(start)}`),
   journeys: (headcode: string, day?: string) => get<JourneyCandidate[]>("/journeys", { headcode, day }),
   journey: (trainId: string, day?: string) => get<Journey>(`/journeys/${encodeURIComponent(trainId)}`, { day }),
-  rankings: (kind: RankingKind, period: number, day?: string) => get<Rankings>("/rankings", { kind, period, day }),
+  rankings: (kind: RankingKind, period: number, day?: string, view: { order?: "best" | "worst"; q?: string; limit?: number } = {}) =>
+    get<Rankings>("/rankings", { kind, period, day, ...view }),
   operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
   station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
 };

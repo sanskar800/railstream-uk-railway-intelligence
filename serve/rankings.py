@@ -133,3 +133,16 @@ def rankings(q, kind: str, day: date, period_days: int) -> dict:
         "trend_days": [d.isoformat() for d in trend],
         "rows": out,
     }
+
+
+def view(full: dict, order: str, search: str | None, limit: int) -> dict:
+    """The slice a page shows: ranks come from the full table (cached once per day, kind and
+    period), so filtering and ordering never change a rank. 4,078 places with trends were
+    1.1 MB; a page shows 50."""
+    rows = full["rows"]
+    if search:
+        s = search.strip().lower()
+        rows = [r for r in rows if s in (r["name"] or "").lower() or s == (r["crs"] or "").lower()]
+    if order == "worst":
+        rows = rows[::-1]
+    return {**full, "total": len(full["rows"]), "matched": len(rows), "rows": rows[:limit]}

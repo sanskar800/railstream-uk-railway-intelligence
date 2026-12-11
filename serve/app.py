@@ -248,12 +248,17 @@ def create_app(
             int,
             Query(description="Days ranked (1, 7 or 14) ending on `day`, against the days before"),
         ] = 7,
+        order: Annotated[
+            Literal["best", "worst"], Query(description="Rank 1 first, or last")
+        ] = "best",
+        q: Annotated[str | None, Query(max_length=40, description="Name contains, or CRS")] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
         day: date | None = Day,
     ) -> dict:
         if period not in rankings.PERIODS:
             raise HTTPException(status_code=422, detail="period must be 1, 7 or 14 days.")
         d = resolve(day)
-        return cached("rankings", d, kind, period)
+        return rankings.view(cached("rankings", d, kind, period), order, q, limit)
 
     @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
     def operator_rankings(
