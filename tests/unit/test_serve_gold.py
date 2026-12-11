@@ -9,6 +9,7 @@ from serve.gold import headcode
 from serve.lake import Lake
 
 SETUP = """
+SET GLOBAL TimeZone = 'UTC';
 ATTACH ':memory:' AS lake;
 CREATE SCHEMA lake.gold;
 CREATE TABLE lake.gold.punctuality_hourly (local_date DATE, local_hour INT, toc_id VARCHAR,
@@ -28,7 +29,7 @@ INSERT INTO lake.gold.delay_hotspots VALUES
   ('2026-11-18', 8, '99999', 'SOME JUNCTION', NULL, 50, 0, NULL, 2),
   ('2026-11-11', 8, '65630', 'BIRMINGHAM NEW STREET', 'BHM', 40, 30, 0, 4);
 CREATE TABLE lake.gold.reactionary_delay (local_date DATE, loc_stanox VARCHAR,
-  location_name VARCHAR, crs VARCHAR, cluster_start TIMESTAMP, cluster_end TIMESTAMP,
+  location_name VARCHAR, crs VARCHAR, cluster_start TIMESTAMPTZ, cluster_end TIMESTAMPTZ,
   primary_train_id VARCHAR, primary_delay_min BIGINT, reactionary_trains BIGINT,
   reactionary_delay_min BIGINT, passenger_reactionary_delay_min BIGINT, delay_events BIGINT);
 INSERT INTO lake.gold.reactionary_delay VALUES
@@ -36,6 +37,31 @@ INSERT INTO lake.gold.reactionary_delay VALUES
    '771M98MP18', 7, 52, 494, 300, 56),
   ('2026-11-18', '99999', 'SOME JUNCTION', NULL, '2026-11-18 08:00', '2026-11-18 08:40',
    '361G57MP18', 70, 3, 100, 0, 4);
+CREATE TABLE lake.gold.incident_events (local_date DATE, loc_stanox VARCHAR,
+  location_name VARCHAR, crs VARCHAR, cluster_start TIMESTAMPTZ, event_seq BIGINT,
+  train_id VARCHAR, headcode VARCHAR, toc_id VARCHAR, is_passenger BOOLEAN,
+  is_primary_train BOOLEAN, event_ts TIMESTAMPTZ, gain_min BIGINT, delay_min BIGINT,
+  last_stanox VARCHAR, last_location_name VARCHAR, last_crs VARCHAR, last_ts TIMESTAMPTZ,
+  last_delay_min BIGINT, last_delay_gbtt_min BIGINT, later_gain_min BIGINT,
+  later_recovered_min BIGINT);
+INSERT INTO lake.gold.incident_events VALUES
+  -- the Birmingham incident: 1M98 opens it, 2B34 is held behind, 1M98 gains again
+  ('2026-11-18', '65630', 'BIRMINGHAM NEW STREET', 'BHM', '2026-11-18 16:57:00+00', 1,
+   '771M98MP18', '1M98', '88', true, true, '2026-11-18 16:57:00+00', 7, 9,
+   '99999', 'SOME JUNCTION', NULL, '2026-11-18 18:30:00+00', 12, NULL, 3, 0),
+  ('2026-11-18', '65630', 'BIRMINGHAM NEW STREET', 'BHM', '2026-11-18 16:57:00+00', 2,
+   '712B34MP18', '2B34', '23', true, false, '2026-11-18 17:05:00+00', 10, 10,
+   '65630', 'BIRMINGHAM NEW STREET', 'BHM', '2026-11-18 17:30:00+00', 6, 6, 0, 4),
+  ('2026-11-18', '65630', 'BIRMINGHAM NEW STREET', 'BHM', '2026-11-18 16:57:00+00', 3,
+   '771M98MP18', '1M98', '88', true, true, '2026-11-18 17:20:00+00', 4, 13,
+   '99999', 'SOME JUNCTION', NULL, '2026-11-18 18:30:00+00', 12, NULL, 0, 1),
+  -- the same trains in other incidents: 2B34 came from the junction, 1M98 went on to it
+  ('2026-11-18', '99999', 'SOME JUNCTION', NULL, '2026-11-18 08:00:00+00', 2,
+   '712B34MP18', '2B34', '23', true, false, '2026-11-18 08:10:00+00', 5, 5,
+   '65630', 'BIRMINGHAM NEW STREET', 'BHM', '2026-11-18 17:30:00+00', 6, 6, 10, 4),
+  ('2026-11-18', '99999', 'SOME JUNCTION', NULL, '2026-11-18 18:10:00+00', 1,
+   '771M98MP18', '1M98', '88', true, true, '2026-11-18 18:10:00+00', 3, 16,
+   '99999', 'SOME JUNCTION', NULL, '2026-11-18 18:30:00+00', 12, NULL, 0, 1);
 CREATE TABLE lake.gold.locations (stanox VARCHAR, location_name VARCHAR, crs VARCHAR,
   latitude DOUBLE, longitude DOUBLE);
 INSERT INTO lake.gold.locations VALUES
@@ -95,6 +121,35 @@ def test_incidents_carry_the_public_train_code(api):
     assert "primary_train_id" not in rows[0]
 
 
+def test_incident_replays_each_train_and_where_its_delay_went(api):
+    i = api.get("/api/incidents/65630/2026-11-18T16:57:00Z").json()
+    assert (i["name"], i["day"], i["primary_headcode"], i["on_map"]) == (
+        "BIRMINGHAM NEW STREET", "2026-11-18", "1M98", True,
+    )  # fmt: skip
+    events = i["events"]
+    assert [(e["seq"], e["headcode"], e["gain_min"], e["is_primary_train"]) for e in events] == [
+        (1, "1M98", 7, True), (2, "2B34", 10, False), (3, "1M98", 4, True),
+    ]  # fmt: skip
+    assert [e["operator"] for e in events[:2]] == ["GTR", "Northern"]
+    # where each train carried its delay: its latest report, on the map or not
+    assert events[0]["went_to"]["stanox"] == "99999" and not events[0]["went_to"]["on_map"]
+    assert events[1]["went_to"]["public_delay_min"] == 6 and events[1]["went_to"]["on_map"]
+    # the chain: 2B34 came from the junction incident; 1M98 went on to a later one there
+    assert events[1]["came_from"]["time"] == "2026-11-18T08:10:00+00:00"
+    assert events[1]["went_on_to"] is None and events[0]["came_from"] is None
+    assert events[2]["went_on_to"]["cluster_start"] == "2026-11-18T18:10:00+00:00"
+    assert i["spread"] == {
+        "trains": 2,
+        "places_reached": 2,
+        "late_at_last_report": 2,
+        "minutes_late_at_last_report": 18,
+        "trains_in_later_incidents": 1,
+    }
+    # the same instant written with an offset finds the same incident
+    same = api.get("/api/incidents/65630/2026-11-18T16:57:00%2B00:00").json()
+    assert same["events"] == events
+
+
 def test_operator_rankings_with_daily_series(api):
     rows = api.get(
         "/api/rankings/operators", params={"day": "2026-11-18", "min_arrivals": 0}
@@ -125,6 +180,9 @@ def test_station_by_crs_and_by_stanox(api):
         ("/api/pulse", {"day": "not-a-date"}, 422),
         ("/api/stations/BHM'; DROP TABLE x;--", {}, 422),  # never reaches SQL
         ("/api/stations/ZZZ", {}, 404),
+        ("/api/incidents/65630/2026-11-18T10:00:00Z", {}, 404),  # no incident starts then
+        ("/api/incidents/BHM/2026-11-18T16:57:00Z", {}, 422),  # STANOX only
+        ("/api/incidents/65630/yesterday", {}, 422),
     ],
 )
 def test_bad_input_is_refused(api, path, params, status):

@@ -13,8 +13,9 @@ import logging
 import os
 import threading
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path as FilePath
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Path, Query
@@ -170,6 +171,27 @@ def create_app(
     def incidents(day: date | None = Day, limit: int = Query(20, ge=1, le=100)) -> list[dict]:
         d = resolve(day)
         return cached("incidents", d, limit)
+
+    @app.get(
+        "/api/incidents/{stanox}/{start}",
+        tags=["gold"],
+        summary="One incident, train by train, and where the delay went",
+    )
+    def incident(
+        stanox: Annotated[str, Path(pattern=r"^[0-9]{5}$", description="STANOX of the incident")],
+        start: Annotated[datetime, Path(description="cluster_start, as /api/incidents gives it")],
+    ) -> dict:
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)  # gold times are UTC
+        day = start.astimezone(ZoneInfo("Europe/London")).date()
+        result = cache.get(
+            ("incident", day, stanox, start),
+            lambda: gold.incident(lake_query, stanox, start),
+            ttl_for((day,)),
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="No such incident.")
+        return result
 
     @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
     def operator_rankings(

@@ -6,12 +6,15 @@ reach SQL only as bound parameters. Days are UK local dates, as in gold.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 PUNCTUALITY = "lake.gold.punctuality_hourly"
 HOTSPOTS = "lake.gold.delay_hotspots"
 REACTIONARY = "lake.gold.reactionary_delay"
+EVENTS = "lake.gold.incident_events"
 LOCATIONS = "lake.gold.locations"
+LONDON = ZoneInfo("Europe/London")
 
 
 def headcode(train_id: str | None) -> str | None:
@@ -158,6 +161,90 @@ def incidents(q, day: date, limit: int, stanox: str | None = None) -> list[dict]
         r["primary_headcode"] = headcode(r.pop("primary_train_id"))
         r["on_map"] = r["latitude"] is not None
     return rows
+
+
+def _place(r: dict, prefix: str = "") -> dict:
+    lat, lon = r.pop(f"{prefix}latitude"), r.pop(f"{prefix}longitude")
+    return {"latitude": lat, "longitude": lon, "on_map": lat is not None}
+
+
+def incident(q, stanox: str, start: datetime) -> dict | None:
+    """One incident cluster replayed event by event, and where each delayed train went: its
+    latest report (destination once arrived) and the incidents it came from and went on to
+    (the same train in another cluster within a day either side). docs/metrics.md §6b."""
+    day = start.astimezone(LONDON).date()
+    clusters = q(
+        f"""
+        SELECT r.loc_stanox AS stanox, r.location_name AS name, r.crs, r.local_date AS day,
+               r.cluster_start, r.cluster_end, r.primary_train_id, r.primary_delay_min,
+               r.reactionary_trains, r.reactionary_delay_min, r.passenger_reactionary_delay_min,
+               r.delay_events, l.latitude, l.longitude
+        FROM {REACTIONARY} AS r LEFT JOIN {LOCATIONS} AS l ON l.stanox = r.loc_stanox
+        WHERE r.local_date = ? AND r.loc_stanox = ? AND r.cluster_start = ?
+        """,
+        [day, stanox, start],
+    )
+    if not clusters:
+        return None
+    cluster = clusters[0]
+    cluster["primary_headcode"] = headcode(cluster.pop("primary_train_id"))
+    cluster.update(_place(cluster))
+    events = q(
+        f"""
+        SELECT e.event_seq AS seq, e.train_id, e.headcode, e.toc_id, o.operator,
+               e.is_passenger, e.is_primary_train, e.event_ts AS time, e.gain_min, e.delay_min,
+               e.last_stanox, e.last_location_name, e.last_crs, e.last_ts, e.last_delay_min,
+               e.last_delay_gbtt_min, e.later_gain_min, e.later_recovered_min,
+               l.latitude AS last_latitude, l.longitude AS last_longitude
+        FROM {EVENTS} AS e
+        LEFT JOIN {LOCATIONS} AS l ON l.stanox = e.last_stanox
+        LEFT JOIN (SELECT toc_id, any_value(operator_name) AS operator FROM {PUNCTUALITY}
+                   WHERE local_date = ? GROUP BY toc_id) AS o ON o.toc_id = e.toc_id
+        WHERE e.local_date = ? AND e.loc_stanox = ? AND e.cluster_start = ?
+        ORDER BY e.event_seq
+        """,
+        [day, day, stanox, start],
+    )
+    trains = sorted({e["train_id"] for e in events})
+    elsewhere = q(
+        f"""
+        SELECT e.train_id, e.loc_stanox AS stanox, e.location_name AS name, e.crs,
+               e.cluster_start, e.event_ts AS time, e.gain_min, l.latitude, l.longitude
+        FROM {EVENTS} AS e LEFT JOIN {LOCATIONS} AS l ON l.stanox = e.loc_stanox
+        WHERE e.local_date BETWEEN ? AND ? AND list_contains(?, e.train_id)
+          AND NOT (e.loc_stanox = ? AND e.cluster_start = ?)
+        ORDER BY e.event_ts
+        """,
+        [day - timedelta(days=1), day + timedelta(days=1), trains, stanox, start],
+    )
+    by_train: dict[str, list[dict]] = {}
+    for r in elsewhere:
+        r.update(_place(r))
+        by_train.setdefault(r.pop("train_id"), []).append(r)
+    for e in events:
+        later = by_train.get(e["train_id"], [])
+        e["came_from"] = next((r for r in reversed(later) if r["time"] < e["time"]), None)
+        e["went_on_to"] = next((r for r in later if r["time"] > e["time"]), None)
+        e["went_to"] = {
+            "stanox": e.pop("last_stanox"),
+            "name": e.pop("last_location_name"),
+            "crs": e.pop("last_crs"),
+            "time": e.pop("last_ts"),
+            "delay_min": e.pop("last_delay_min"),
+            "public_delay_min": e.pop("last_delay_gbtt_min"),
+            **_place(e, "last_"),
+        }
+    # Spread: each train once, at its latest event here (its final state after this incident).
+    final = {e["train_id"]: e for e in events}.values()
+    cluster["spread"] = {
+        "trains": len(final),
+        "places_reached": len({e["went_to"]["stanox"] for e in final}),
+        "late_at_last_report": sum(1 for e in final if (e["went_to"]["delay_min"] or 0) >= 3),
+        "minutes_late_at_last_report": sum(max(e["went_to"]["delay_min"] or 0, 0) for e in final),
+        "trains_in_later_incidents": sum(1 for e in final if e["went_on_to"]),
+    }
+    cluster["events"] = events
+    return cluster
 
 
 def operator_rankings(q, day: date, period_days: int, min_arrivals: int) -> list[dict]:

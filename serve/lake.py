@@ -38,7 +38,7 @@ class Lake:
             config["extension_directory"] = env["API_DUCKDB_EXTENSIONS"]
         self.db = duckdb.connect(config=config)
         self.db.execute(
-            "LOAD iceberg; LOAD httpfs; LOAD icu; SET threads = 2; SET TimeZone = 'UTC'"
+            "LOAD iceberg; LOAD httpfs; LOAD icu; SET threads = 2; SET GLOBAL TimeZone = 'UTC'"
         )
         # CREATE SECRET takes no query parameters: literals, with quotes escaped.
         key, secret = quote(env["VIEWER_S3_ACCESS_KEY"]), quote(env["VIEWER_S3_SECRET_KEY"])
