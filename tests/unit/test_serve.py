@@ -85,3 +85,19 @@ def test_duckdb_can_return_time_zone_aware_timestamps():
 
     value = duckdb.connect().execute("SELECT TIMESTAMPTZ '2026-11-18 08:30:00+00'").fetchone()[0]
     assert plain(value).startswith("2026-11-18T08:30:00")
+
+
+def test_frontend_routes_serve_the_app_and_api_typos_stay_404(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>")
+    (tmp_path / "assets" / "app.js").write_text("console.log(1)")
+    (tmp_path / "favicon.svg").write_text("<svg/>")
+    (tmp_path.parent / "secret.txt").write_text("not for the web")
+    with TestClient(create_app(lake=FakeLake(), cache_ttl_s=60, web_dir=str(tmp_path))) as c:
+        assert "id=root" in c.get("/").text
+        assert "id=root" in c.get("/map").text  # the browser router handles app routes
+        assert c.get("/assets/app.js").text == "console.log(1)"
+        assert c.get("/favicon.svg").text == "<svg/>"
+        assert c.get("/api/no-such-endpoint").status_code == 404
+        assert "not for the web" not in c.get("/../secret.txt").text
+        assert "not for the web" not in c.get("/%2e%2e/secret.txt").text

@@ -12,8 +12,11 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 from datetime import date
+from pathlib import Path as FilePath
 
 from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from serve import gold
 from serve.cache import TTLCache
@@ -23,7 +26,7 @@ UNOFFICIAL = (
 )
 
 
-def create_app(lake=None, cache_ttl_s: float | None = None) -> FastAPI:
+def create_app(lake=None, cache_ttl_s: float | None = None, web_dir: str | None = None) -> FastAPI:
     """`lake` is injected in tests; in production it is created at startup."""
     state = {"lake": lake}
     cache = TTLCache(
@@ -126,6 +129,24 @@ def create_app(lake=None, cache_ttl_s: float | None = None) -> FastAPI:
         return cached(
             ("station", location["stanox"], d), lambda: gold.station(lake_query, location, d)
         )
+
+    # The product frontend (web/, built into the image): static assets, and index.html for every
+    # app route (/map, /journeys ...) so the browser's router can take over.
+    web = FilePath(web_dir or os.environ.get("API_WEB_DIR", "/app/web"))
+    if (web / "index.html").is_file():
+        app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
+        root = web.resolve()
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def frontend(path: str):
+            if path == "api" or path.startswith("api/"):
+                raise HTTPException(
+                    status_code=404, detail="Not Found"
+                )  # never the app for an API typo
+            candidate = (web / path).resolve()
+            if path and candidate.is_file() and root in candidate.parents:  # no path traversal
+                return FileResponse(candidate)
+            return FileResponse(web / "index.html", headers={"Cache-Control": "no-cache"})
 
     app.state.cache = cache
     return app

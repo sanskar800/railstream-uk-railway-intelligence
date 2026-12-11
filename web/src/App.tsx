@@ -1,0 +1,25 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+
+import { Header } from "./components/Header";
+import { Placeholder } from "./pages/Placeholder";
+import { Pulse } from "./pages/Pulse";
+
+export function App() {
+  return (
+    <>
+      <Header />
+      <Routes>
+        <Route path="/" element={<Pulse />} />
+        <Route path="/map" element={<Placeholder title="Live map" />} />
+        <Route path="/journeys" element={<Placeholder title="Journeys" />} />
+        <Route path="/rankings" element={<Placeholder title="Rankings" />} />
+        <Route path="/explorer" element={<Placeholder title="Data Explorer" />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <footer className="footer">
+        <span>RailStream is unofficial and built on open data. Not affiliated with Network Rail or any train operator.</span>
+        <span>Station locations: NaPTAN (Open Government Licence v3.0). Map data © OpenStreetMap contributors.</span>
+      </footer>
+    </>
+  );
+}

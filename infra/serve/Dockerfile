@@ -1,3 +1,12 @@
+# 1. Build the product frontend (web/) to static files.
+FROM node:22.12.0-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+# 2. The API, which also serves the built frontend.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -17,6 +26,8 @@ RUN python -c "import duckdb; duckdb.connect(config={'extension_directory': '/op
     && chmod -R a+rX /opt/duckdb-extensions
 
 COPY serve ./serve
+COPY --from=web /web/dist /app/web
+ENV API_WEB_DIR=/app/web
 
 # Not root: the API is meant to face the internet.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin api

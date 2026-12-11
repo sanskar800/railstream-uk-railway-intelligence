@@ -1,0 +1,66 @@
+/* RailStream design tokens and base styles (from the product design canvas, Day 12). */
+:root {
+  --ground: #f3f4f1;
+  --surface: #ffffff;
+  --surface-soft: #f7f7f4;
+  --ink: #14171b;
+  --ink-2: #3b4250;
+  --muted: #4b5361;
+  --muted-2: #5e6673;
+  --hairline: #e3e6e8;
+  --hairline-soft: #eef0f1;
+  --on-time: #1d4ed8;
+  --on-time-bar: #2563eb;
+  --delay: #f59e0b;
+  --delay-soft: #fbd38d;
+  --delay-strong: #c2410c;
+  --map: #0f1b26;
+  --map-panel: #101e2a;
+  --map-line: #22374a;
+  --map-text: #e7edf3;
+  --map-muted: #a9b6c3;
+  --radius: 14px;
+  --font: Inter, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font);
+  font-feature-settings: "tnum" 1;
+}
+a { color: var(--on-time); text-decoration: none; }
+a:hover { color: #1e3a8a; }
+button { font: inherit; }
+h1, h2, h3, p { margin: 0; }
+
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted-2); }
+.page { max-width: 1360px; margin: 0 auto; padding: 32px 40px 56px; display: flex; flex-direction: column; gap: 24px; }
+.eyebrow { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-2); }
+.title { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius); padding: 22px 24px; }
+.card h2 { font-size: 16px; font-weight: 600; }
+.row { display: flex; flex-wrap: wrap; gap: 16px; }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hairline); font-size: 13px; color: var(--ink-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.list-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--hairline-soft); }
+.skeleton { background: linear-gradient(90deg, #eceee9 0%, #f5f6f2 50%, #eceee9 100%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 8px; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.error { padding: 14px 16px; border-radius: 10px; background: #fff1f0; color: #9a3412; font-size: 14px; }
+
+@media (max-width: 1000px) {
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .page { padding: 20px 16px 40px; }
+  .grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .title { font-size: 26px; }
+}

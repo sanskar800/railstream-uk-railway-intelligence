@@ -1,0 +1,105 @@
+// Typed client for the RailStream API (serve/app.py). One declaration per response shape: a
+// renamed field fails `tsc` instead of rendering blanks.
+
+export interface Days { first_day: string; last_day: string }
+
+export interface Pulse {
+  day: string;
+  on_time_pct: number | null;
+  arrivals: number;
+  on_time_arrivals: number;
+  delay_created_min: number;
+  passenger_delay_created_min: number;
+  late_start_min: number;
+  late_start_share_pct: number | null;
+  knock_on: { clusters: number; trains: number; minutes: number };
+  hourly: { hour: number; delay_min: number; passenger_delay_min: number }[];
+  same_weekday_last_week: { day: string; on_time_pct: number | null; delay_created_min: number };
+}
+
+export interface Hotspot {
+  rank: number;
+  stanox: string;
+  name: string;
+  crs: string | null;
+  delay_min: number;
+  passenger_delay_min: number;
+  late_start_min: number;
+  trains: number;
+  latitude: number | null;
+  longitude: number | null;
+  on_map: boolean;
+}
+
+export interface Incident {
+  stanox: string;
+  name: string;
+  crs: string | null;
+  cluster_start: string;
+  cluster_end: string;
+  primary_headcode: string | null;
+  primary_delay_min: number;
+  reactionary_trains: number;
+  reactionary_delay_min: number;
+  passenger_reactionary_delay_min: number;
+  delay_events: number;
+  latitude: number | null;
+  longitude: number | null;
+  on_map: boolean;
+}
+
+export interface OperatorRank {
+  rank: number;
+  toc_id: string;
+  operator: string;
+  service_group: string;
+  arrivals: number;
+  on_time_pct: number | null;
+  period_on_time_pct: number | null;
+  daily: { day: string; on_time_pct: number | null }[];
+}
+
+export interface Station {
+  stanox: string;
+  name: string;
+  crs: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  day: string;
+  delay_created_min: number;
+  trains_delayed: number;
+  late_start_min: number;
+  late_start_share_pct: number | null;
+  rank: number | null;
+  hourly: { hour: number; delay_min: number; trains: number; late_start_min: number }[];
+  incidents: Incident[];
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function get<T>(path: string, params: Record<string, string | number | undefined> = {}): Promise<T> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const url = `/api${path}${query.size ? `?${query}` : ""}`;
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, (detail as { detail?: string }).detail ?? response.statusText);
+  }
+  return (await response.json()) as T;
+}
+
+export const api = {
+  days: () => get<Days>("/days"),
+  pulse: (day?: string) => get<Pulse>("/pulse", { day }),
+  hotspots: (day?: string, hour?: number, limit = 25) => get<Hotspot[]>("/hotspots", { day, hour, limit }),
+  incidents: (day?: string, limit = 20) => get<Incident[]>("/incidents", { day, limit }),
+  operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
+  station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
+};

@@ -26,6 +26,23 @@ jobs:
       - run: make lint
       - run: make test
 
+  web:
+    name: Frontend (types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
   contracts:
     name: Contract compatibility (ADR-006)
     runs-on: ubuntu-latest

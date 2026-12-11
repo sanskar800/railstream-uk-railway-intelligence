@@ -45,3 +45,6 @@ PROJECT_HANDOVER.md
 
 # CI test reports
 reports/
+
+# Frontend dependencies
+node_modules/
