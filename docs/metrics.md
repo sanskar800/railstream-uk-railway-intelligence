@@ -77,6 +77,16 @@ One row per delay event inside each §6 cluster, in order: the detail the map re
 - Headcodes are not unique (two trains called 1A00 ran on 18 Nov, on different lines): everything follows `train_id`.
 - For a train still running, "last" is where it is now, not its destination; the 15-minute rebuild moves it on.
 
+### 6c. One journey: "Why was my train late?" (`/api/journeys/{train_id}`)
+
+The story of one train on one day, built from facts above, never from a guess about causes.
+
+- **Which train:** a headcode is not unique (three 1Y07s ran on 18 Nov), so search lists every `train_id` with that code; a `train_id` ends with the day of the month it was activated for, which decides its day even when it left after midnight. Reports are read from silver from 00:00 that day to 12:00 the next.
+- **Delay changes:** the §2 scope filters and the §3 rules of `int_delay_changes` (total order, 6-hour reset, a first departure gains its lateness, steps of 3+ minutes), applied in the API to one train because storing every report for every train in gold would be rewritten every 15 minutes. The thresholds are read from the same dbt variables in a unit test.
+- **Losses and incidents:** each loss of 3+ minutes is matched to its `gold.incident_events` row: the train **started** the incident (first event), was **caught** in one already open (with the train that opened it and how many trains it caught), or is **not in gold yet** (the 15-minute lag), shown as such.
+- **Breakdown:** lateness at the passenger's station (working timetable) = lateness at the first report + losses − recoveries + the net of steps under 3 minutes. The headline and the Delay Repay band use lateness against the public timetable at that station; the band is named, not a payment (schemes differ by operator).
+- **Golden journey** (`scripts/check_api_golden.py`): 121Y07M618 on 18 Nov: +18 Alnmouth in 1A00's incident from 06:33, −3 Newcastle, +3 York in 1V48's incident from 07:40, arrived King's Cross 10:29 against the public 10:03 (26 min).
+
 ## 7. Cancellations (brief Q4)
 
 - A train is **cancelled** if its latest status message is a cancellation (`0002`) not followed by a reinstatement (`0005`) for the same `train_id`.
@@ -130,3 +140,4 @@ immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 - 2026-11-25: delay gained and recovered count only steps of 3+ minutes (`delay_step_threshold_min`); 56 % of raw gains were +1-minute rounding noise (findings F33). Gold rebuilt for all dates.
 - 2026-11-26: reports with a delay of 12 hours or more are left out of delay metrics (feed artefacts, findings F34). Gold rebuilt for all dates.
 - 2026-12-11: `gold.incident_events` (§6b): every event of every cluster and where each train carried its delay. The clustering moved into `int_cluster_events`, shared with `gold.reactionary_delay`; that table is unchanged (golden day 2026-11-18: 9,937 clusters, 0 rows different).
+- 2026-12-11: §6c, one journey and its delay story (`/api/journeys`), on the same rules as §3 and the incidents of §6b.

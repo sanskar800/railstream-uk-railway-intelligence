@@ -22,19 +22,22 @@ SILVER = "lake.silver.trust_movement"
 LONDON = ZoneInfo("Europe/London")
 STEP_MIN = 3  # var delay_step_threshold_min
 IMPLAUSIBLE_MIN = 720  # var implausible_delay_min
-CONTEXT = timedelta(hours=6)  # the journey-reset gap; also how far the window reaches out
+RUNS_UNTIL = time(12)  # the next morning: long enough for a sleeper to arrive
 
 
 def day_window(day: date) -> tuple[datetime, datetime]:
-    """UTC bounds covering the UK local day, widened by 6 hours either side, so a journey that
-    starts late in the evening is read to its end."""
+    """UTC bounds from the start of the UK day to noon the next day: every report of a train that
+    started that day (two daily partitions of silver)."""
     start = datetime.combine(day, time(0), LONDON)
-    end = datetime.combine(day + timedelta(days=1), time(0), LONDON)
-    return start - CONTEXT, end + CONTEXT
+    end = datetime.combine(day + timedelta(days=1), RUNS_UNTIL, LONDON)
+    return start, end
 
 
-def local_day(iso: str) -> date:
-    return datetime.fromisoformat(iso).astimezone(LONDON).date()
+def day_digits(day: date) -> str:
+    """A TRUST train_id ends with the day of the month its journey was activated for
+    (121Y07M6 + 18): which day a train belongs to, even if it left after midnight. Reused only
+    a month later, outside any window here."""
+    return f"{day.day:02d}"
 
 
 def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
@@ -50,9 +53,10 @@ def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
                arg_max(crs, actual_ts) AS destination_crs, max(actual_ts) AS last_ts
         FROM {SILVER}
         WHERE actual_ts >= ? AND actual_ts < ? AND substr(train_id, 3, 4) = ?
+          AND substr(train_id, 9, 2) = ?
         GROUP BY train_id ORDER BY first_ts
         """,
-        [start, end, headcode.upper()],
+        [start, end, headcode.upper(), day_digits(day)],
     )
     return [
         {
@@ -68,7 +72,6 @@ def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
             "reports": r["reports"],
         }
         for r in rows
-        if local_day(r["first_ts"]) == day
     ]
 
 
@@ -136,16 +139,14 @@ def _role(event: dict) -> str:
 
 
 def journey(q, train_id: str, day: date, places: dict, operators: dict) -> dict | None:
+    if train_id[8:10] != day_digits(day):
+        return None  # this train_id belongs to another day
     start, end = day_window(day)
     rows = q(REPORTS_SQL, [start, end, train_id])
-    # The journey that starts on `day` (a train_id is reused only after a month, but a 6-hour
-    # gap inside the window still starts a new journey).
-    journeys: dict[int, list[dict]] = {}
-    for r in rows:
-        journeys.setdefault(r["journey_seq"], []).append(r)
-    chosen = next((j for j in journeys.values() if local_day(j[0]["actual_ts"]) == day), None)
-    if not chosen:
+    if not rows:
         return None
+    # The first journey in the window (a gap of over 6 hours would start another, as in gold).
+    chosen = [r for r in rows if r["journey_seq"] == rows[0]["journey_seq"]]
 
     around = [day - timedelta(days=1), day + timedelta(days=1)]
     events = q(INCIDENTS_SQL, [*around, train_id, *around])

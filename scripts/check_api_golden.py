@@ -86,6 +86,34 @@ def main() -> None:
         f"late starts {station['late_start_share_pct']}%, {len(station['incidents'])} incidents"
     )
     print("days:", get("/days")[0])
+
+    # The golden journey (findings F33): 1Y07 lost 18 min at Alnmouth in the incident 1A00 began
+    # at 06:33, made back 3 at Newcastle, lost 3 at York in 1V48's incident from 07:40, and
+    # reached King's Cross at 10:29 against the public 10:03.
+    trains, seconds = get(f"/journeys?headcode=1Y07&day={DAY}")
+    print(f"journeys 1Y07 {seconds}s: {[t['train_id'] for t in trains]}")
+    j, seconds = get(f"/journeys/121Y07M618?day={DAY}")
+    losses = [
+        (x["name"], x["gain_min"], (x["incident"] or {}).get("primary_headcode"),
+         (x["incident"] or {}).get("cluster_start", "")[11:16])
+        for x in j["losses"]
+    ]  # fmt: skip
+    expected = [("ALNMOUTH", 18, "1A00", "06:33"), ("YORK", 3, "1V48", "07:40")]
+    journey_checks = [
+        ("journey losses", losses, expected),
+        ("journey recoveries", [(r["name"], r["recovered_min"]) for r in j["recoveries"]],
+         [("NEWCASTLE", 3)]),
+        ("arrival", j["last_report"]["actual"][11:16], "10:29"),
+        ("public delay at King's Cross", j["last_report"]["public_delay_min"], 26),
+    ]  # fmt: skip
+    print(
+        f"journey 121Y07M618 {seconds}s: {losses}, "
+        f"public delay {j['last_report']['public_delay_min']}"
+    )
+    for name, api, gold in journey_checks:
+        if api != gold:
+            failed.append((name, api, gold))
+            print(f"  DIFF {name}: api {api}, golden {gold}")
     if failed:
         sys.exit(f"{len(failed)} values differ from the golden day")
     print("all values equal the golden day")
