@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import { Header } from "./components/Header";
 import { Placeholder } from "./pages/Placeholder";
+import { MapPage } from "./pages/MapPage";
 import { Pulse } from "./pages/Pulse";
 
 export function App() {
@@ -10,7 +11,7 @@ export function App() {
       <Header />
       <Routes>
         <Route path="/" element={<Pulse />} />
-        <Route path="/map" element={<Placeholder title="Live map" />} />
+        <Route path="/map" element={<MapPage />} />
         <Route path="/journeys" element={<Placeholder title="Journeys" />} />
         <Route path="/rankings" element={<Placeholder title="Rankings" />} />
         <Route path="/explorer" element={<Placeholder title="Data Explorer" />} />
