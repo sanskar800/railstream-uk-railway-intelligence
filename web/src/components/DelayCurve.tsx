@@ -23,9 +23,12 @@ export function DelayCurve({ stops, until }: { stops: JourneyStop[]; until?: num
   for (let i = 1; i < stops.length; i++) {
     path += ` H ${x(stops[i].actual)} V ${y(stops[i].delay_min)}`;
   }
-  const ticks = [lo, Math.round((lo + hi) / 2), hi].filter((v, i, a) => a.indexOf(v) === i);
+  const ticks = [...(lo <= -3 ? [lo] : []), 0, Math.round(hi / 2), hi].filter((v, i, a) => a.indexOf(v) === i);
   const chosen = stops.find((s) => s.seq === until);
-  const hours = Array.from({ length: Math.floor((t1 - t0) / 3_600_000) + 1 }, (_, i) => t0 + i * 3_600_000);
+  // Whole hours (UK time is a whole number of hours from UTC, so UTC hour marks are UK hour marks).
+  const firstHour = Math.ceil(t0 / 3_600_000) * 3_600_000;
+  const step = t1 - t0 > 8 * 3_600_000 ? 2 * 3_600_000 : 3_600_000;
+  const hours = Array.from({ length: Math.max(0, Math.floor((t1 - firstHour) / step) + 1) }, (_, i) => firstHour + i * step);
 
   return (
     <svg className="delay-curve" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Minutes late at each report along the journey">
