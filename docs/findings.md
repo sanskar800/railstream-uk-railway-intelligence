@@ -538,3 +538,23 @@ At 05:41-05:46 UTC the bridge's connection to the broker flapped (disconnects an
 - **Lesson:** an alarm alone cannot protect a 5-minute window at 05:46; the system has to heal itself first and alert second. Every call to an external system needs an overall time limit.
 - 11 Dec is incomplete in bronze, silver and gold for 05:42-12:52; the daily quality check on 12 Dec should flag it (empty hours, volume against last week).
 - Evidence: bridge logs, `feed_age_seconds` journal, stomp.py 9.0 `transport.wait_for_connection` and `protocol.connect` source, 2026-12-11 12:56-13:05 UTC.
+
+## F42. "Slow to load": three causes, measured and fixed one by one (2026-12-11)
+
+Measured on the processing VM before any change: Pulse 2.6-3.4 s on a cold cache (17 small Iceberg scans), other endpoints 0.16-0.77 s, nothing compressed (app JS 187,700 B, hotspot JSON 19,264 B), no browser caching. After: Pulse for an unrequested past day 0.63 s (one grouped query per gold table); the live day's Pulse, hotspots, incidents and rankings 0.003 s (a background warmer recomputes them every 4 minutes, under the 5-minute TTL); app JS 60,485 B and hotspot JSON 3,738 B with gzip; content-hashed assets cached for a year (`immutable`); days older than the rebuild window cached for 6 hours.
+
+The incident replay endpoint first took 1.7-14 s cold. Profiling inside the API container: the first scan of a gold table costs ~2 s (cold file cache) and later ones 0.2-0.4 s, more as the day goes on because every 15-minute rebuild adds a data file and a delete file until the nightly compaction (`reactionary_delay` at 14:30: 114 files, 3.2 M row versions for ~400 k live rows; `locations`, fully rebuilt every 15 minutes, 168 files for 11 k rows). Rewritten as ONE Iceberg query (the summary computed from the events, which add up to the cluster row by the reconcile test) with coordinates and operator names held in memory for an hour: 0.2-0.3 s cold, 0.003 s warm; the warmer preloads the incidents the map page lists.
+
+- **Lesson:** each slow path had its own cause (round trips, bytes, cold cache, files per scan); measuring per request and per query showed which fix belonged where.
+- Not done: rebuilding `gold.locations` only when its seed changes (it changes rarely but is rewritten 96 times a day).
+- Evidence: curl timings and in-container query profile, 2026-12-11 13:20 and 14:32 UTC.
+
+## F43. Gold for 19 Nov-7 Dec was stale; found by the new incident table, rebuilt (2026-12-11)
+
+`gold.incident_events` (metrics.md §6b) shares its clustering with `gold.reactionary_delay` through `int_cluster_events`. On the golden day the refactored `reactionary_delay` query gave 9,937 clusters and 0 rows different from the stored table. After backfilling the new table, a full-history reconciliation found 24 days where the events did not add up to the stored clusters, by at most 35 events in ~18,000 (0.2 %).
+
+- Not the code: recomputing 4 Dec with a 1-day and a 7-day build window gave identical results (10,406 clusters, 18,323 events), equal to the new table; the stored row said 10,392 and 18,288.
+- The stored gold for 19 Nov-7 Dec was older than the silver it should reflect: those are the two weeks when `build_gold` kept failing (F38), so each day's final rows came from an earlier build. 30 Oct-2 Nov (2-4 clusters each) were only outside the backfill range, and 11 Dec was live.
+- Fix: all gold rebuilt for 19 Nov-7 Dec and the new table backfilled for 30 Oct-2 Nov, with `build_gold` paused meanwhile (8 minutes). Afterwards: 43 days, 592,279 events = 592,279 cluster events, 0 days different; the API still returns the golden day exactly.
+- **Lesson:** a second table built from the same definition is a cheap, strong consistency check; it found drift that the per-table tests could not see.
+- Evidence: reconciliation queries and window comparison, 2026-12-11 14:00-14:15 UTC.

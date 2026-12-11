@@ -139,7 +139,7 @@ export function DelayMap({
         type: "line",
         source: "replay-arcs",
         layout: { "line-cap": "round" },
-        paint: { "line-color": LATE_COLOUR, "line-width": ["case", ["get", "primary"], 3, 1.8], "line-opacity": 0.85 },
+        paint: { "line-color": LATE_COLOUR, "line-width": ["case", ["==", ["get", "primary"], true], 3, 1.8], "line-opacity": 0.85 },
       });
       m.addLayer({
         id: "replay-landings",
@@ -154,7 +154,7 @@ export function DelayMap({
         paint: {
           "circle-radius": ["get", "radius"],
           "circle-color": "rgba(0,0,0,0)",
-          "circle-stroke-color": ["case", ["get", "primary"], "#ef4444", "#fbbf24"],
+          "circle-stroke-color": ["case", ["==", ["get", "primary"], true], "#ef4444", "#fbbf24"],
           "circle-stroke-width": 2.5,
           "circle-stroke-opacity": ["get", "opacity"],
         },
