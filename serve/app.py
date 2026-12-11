@@ -15,7 +15,7 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path as FilePath
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Path, Query
@@ -23,7 +23,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from serve import gold, journey
+from serve import gold, journey, rankings
 from serve.cache import TTLCache
 
 log = logging.getLogger("railstream.api")
@@ -122,6 +122,7 @@ def create_app(
         "incident": lambda d, stanox, start: gold.incident(
             lake_query, stanox, start, lookup("coordinates"), lookup("operator_names")
         ),
+        "rankings": lambda d, kind, n: rankings.rankings(lake_query, kind, d, n),
         "journeys": lambda d, code: journey.search(lake_query, d, code, lookup("operator_names")),
         "journey": lambda d, train_id: journey.journey(
             lake_query, train_id, d, lookup("coordinates"), lookup("operator_names")
@@ -151,6 +152,7 @@ def create_app(
                     ("days",), ("pulse", d), ("hotspots", d, None, 40), ("hotspots", d, None, 100),
                     ("incidents", d, 5), ("incidents", d, 12), ("operators", d, 14, 300),
                     *[("hotspots", d, h, 100) for h in range(24)],
+                    *[("rankings", d, kind, 7) for kind in rankings.SQL],
                 ]  # fmt: skip
                 # The incidents listed on the map page: their replays are the likeliest clicks.
                 for i in cache.get(("incidents", d, 12), lambda d=d: compute["incidents"](d, 12)):
@@ -235,6 +237,23 @@ def create_app(
         if result is None:
             raise HTTPException(status_code=404, detail="No journey for this train on this day.")
         return result
+
+    @app.get("/api/rankings", tags=["gold"], summary="Rankings with trend and rank movement")
+    def ranking(
+        kind: Annotated[
+            Literal["operators", "stations", "delay"],
+            Query(description="operators / stations: on-time %; delay: delay created per place"),
+        ] = "operators",
+        period: Annotated[
+            int,
+            Query(description="Days ranked (1, 7 or 14) ending on `day`, against the days before"),
+        ] = 7,
+        day: date | None = Day,
+    ) -> dict:
+        if period not in rankings.PERIODS:
+            raise HTTPException(status_code=422, detail="period must be 1, 7 or 14 days.")
+        d = resolve(day)
+        return cached("rankings", d, kind, period)
 
     @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
     def operator_rankings(

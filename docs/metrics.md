@@ -51,6 +51,13 @@ Punctuality uses passenger trains only (as official measures do). Hotspots inclu
 - **Columns:** `delay_gained_min` (sum of `delay_gained_min` at the location), `trains_gaining_delay` (distinct trains with a gain > 0), `passenger_delay_gained_min`, `delay_recovered_min`, `rank_in_hour` (1 = most delay gained).
 - **Reading:** a hotspot is where delay is **created**, not where late trains are seen. A late train passing a location without losing more time adds nothing.
 
+### 5b. Rankings (`/api/rankings`)
+
+- **Kinds:** operators and stations by on-time % (§4; a station's figure covers trains whose journey **ends** there), places by delay created (§5; rank 1 = most).
+- **Periods:** the last 1, 7 or 14 days ending on the chosen day, compared with the same number of days before; movement = previous rank − rank (positive = towards rank 1). One read of 28 days of gold gives both periods and a 28-day daily trend.
+- **Minimum volume:** an operator needs 50 arrivals per day of the period and a station 10 to be ranked, so a few trains cannot decide a place; a key not ranked in the previous period shows as "new".
+- **Ties:** more arrivals first, then name, so the order is stable.
+
 ## 6. Reactionary delay (brief Q1): `gold.reactionary_delay`
 
 TRUST records what happened, not why, so reactionary delay is an **inference**. Official attribution is done by people using the Delay Attribution Guide; this heuristic approximates one part of it: trains queuing behind a problem at the same place.
@@ -141,3 +148,4 @@ immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 - 2026-11-26: reports with a delay of 12 hours or more are left out of delay metrics (feed artefacts, findings F34). Gold rebuilt for all dates.
 - 2026-12-11: `gold.incident_events` (§6b): every event of every cluster and where each train carried its delay. The clustering moved into `int_cluster_events`, shared with `gold.reactionary_delay`; that table is unchanged (golden day 2026-11-18: 9,937 clusters, 0 rows different).
 - 2026-12-11: §6c, one journey and its delay story (`/api/journeys`), on the same rules as §3 and the incidents of §6b.
+- 2026-12-11: §5b, rankings with periods, minimum volume and rank movement.
