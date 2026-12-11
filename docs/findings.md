@@ -558,3 +558,12 @@ The incident replay endpoint first took 1.7-14 s cold. Profiling inside the API 
 - Fix: all gold rebuilt for 19 Nov-7 Dec and the new table backfilled for 30 Oct-2 Nov, with `build_gold` paused meanwhile (8 minutes). Afterwards: 43 days, 592,279 events = 592,279 cluster events, 0 days different; the API still returns the golden day exactly.
 - **Lesson:** a second table built from the same definition is a cheap, strong consistency check; it found drift that the per-table tests could not see.
 - Evidence: reconciliation queries and window comparison, 2026-12-11 14:00-14:15 UTC.
+
+## F44. "Why was my train late?" reproduces the golden journey from live data (2026-12-11)
+
+`/api/journeys/121Y07M618?day=2026-11-18` (metrics.md §6c), on the deployed API: +18 min at Alnmouth matched to the incident 1A00 opened at 06:33 (5 trains), −3 at Newcastle, +3 at York matched to 1V48's incident from 07:40 (16 trains), arrival at King's Cross 10:29 against the public 10:03 = 26 min. Every value equals the golden journey of F33; `check_api_golden.py` now checks them on every run.
+
+- The breakdown adds a fact the golden notes did not show: against the working timetable the train ended 29 min late, and **12 of those minutes came in steps of 1–2 minutes** spread over 64 reports, below the 3-minute threshold (F33). The story says so instead of pinning them on an incident.
+- Headcodes are not unique: three trains ran as 1Y07 that day (121Y07M618, 171Y07MA18, 631Y07MA18), so search returns candidates. A `train_id`'s last two digits (day of activation) decide which day a journey belongs to.
+- Speed (API container): search 1.1–2.9 s cold on a past day, 0.65–0.7 s on today's day once the warmer keeps today's silver files cached (4.5 s before: hundreds of uncompacted files); a journey ~1–2 s cold, prefetched by the page when the candidates appear, then 0.007 s.
+- Evidence: `check_api_golden.py` output and curl timings, 2026-12-11 15:00–15:20 UTC.
