@@ -31,6 +31,7 @@ log = logging.getLogger("railstream.api")
 REBUILD_WINDOW_DAYS = 3
 FINAL_DAY_TTL_S = 6 * 3600
 WARM_EVERY_S = 240  # under the 300 s TTL, so the live day's common requests never go cold
+LOOKUP_TTL_S = 3600  # coordinates and operator names: small tables that rarely change
 
 UNOFFICIAL = (
     "Unofficial; built on open data. Not affiliated with Network Rail or any train operator."
@@ -106,6 +107,11 @@ def create_app(
     def resolve(day: date | None) -> date:
         return day or cache.get(("latest_day",), lambda: gold.latest_day(lake_query))
 
+    def lookup(name: str):
+        """Small, slowly changing tables kept in memory for an hour (no join per request)."""
+        load = {"coordinates": gold.coordinates, "operator_names": gold.operator_names}[name]
+        return cache.get((name,), lambda: load(lake_query), LOOKUP_TTL_S)
+
     # One registry for routes and the warmer, so both use the same cache keys.
     compute = {
         "days": lambda: gold.days(lake_query),
@@ -113,6 +119,9 @@ def create_app(
         "hotspots": lambda d, hour, limit: gold.hotspots(lake_query, d, hour, limit),
         "incidents": lambda d, limit: gold.incidents(lake_query, d, limit),
         "operators": lambda d, n, m: gold.operator_rankings(lake_query, d, n, m),
+        "incident": lambda d, stanox, start: gold.incident(
+            lake_query, stanox, start, lookup("coordinates"), lookup("operator_names")
+        ),
     }
 
     def ttl_for(args: tuple) -> float | None:
@@ -139,6 +148,11 @@ def create_app(
                     ("incidents", d, 5), ("incidents", d, 12), ("operators", d, 14, 300),
                     *[("hotspots", d, h, 100) for h in range(24)],
                 ]  # fmt: skip
+                # The incidents listed on the map page: their replays are the likeliest clicks.
+                for i in cache.get(("incidents", d, 12), lambda d=d: compute["incidents"](d, 12)):
+                    keys.append(
+                        ("incident", d, i["stanox"], datetime.fromisoformat(i["cluster_start"]))
+                    )
                 for key in keys:
                     cache.refresh(key, lambda k=key: compute[k[0]](*k[1:]))
             except Exception:  # the next round tries again; requests still compute on demand
@@ -184,11 +198,7 @@ def create_app(
         if start.tzinfo is None:
             start = start.replace(tzinfo=UTC)  # gold times are UTC
         day = start.astimezone(ZoneInfo("Europe/London")).date()
-        result = cache.get(
-            ("incident", day, stanox, start),
-            lambda: gold.incident(lake_query, stanox, start),
-            ttl_for((day,)),
-        )
+        result = cached("incident", day, stanox, start)
         if result is None:
             raise HTTPException(status_code=404, detail="No such incident.")
         return result
