@@ -147,7 +147,7 @@ export function Rankings() {
                   <th>Move</th>
                   <th>{kind === "operators" ? "Operator" : "Place"}</th>
                   <th className="num">{isDelay ? "Delay created" : "On time"}</th>
-                  <th className="num">{isDelay ? "Passenger trains" : "Arrivals"}</th>
+                  <th className="num">{isDelay ? "On passenger trains" : "Arrivals"}</th>
                   <th className="num">{isDelay ? "From late starts" : "Average delay"}</th>
                   <th>Last 28 days</th>
                 </tr>

@@ -567,3 +567,11 @@ The incident replay endpoint first took 1.7-14 s cold. Profiling inside the API 
 - Headcodes are not unique: three trains ran as 1Y07 that day (121Y07M618, 171Y07MA18, 631Y07MA18), so search returns candidates. A `train_id`'s last two digits (day of activation) decide which day a journey belongs to.
 - Speed (API container): search 1.1–2.9 s cold on a past day, 0.65–0.7 s on today's day once the warmer keeps today's silver files cached (4.5 s before: hundreds of uncompacted files); a journey ~1–2 s cold, prefetched by the page when the candidates appear, then 0.007 s.
 - Evidence: `check_api_golden.py` output and curl timings, 2026-12-11 15:00–15:20 UTC.
+
+## F45. Rankings: a 1.1 MB response cost 13 s, almost none of it in the query (2026-12-11)
+
+`/api/rankings` (metrics.md §5b) ranks 22 operators, 363 stations and 4,078 places for a 7-day period ending 4 Dec. The first version returned every row with its 28-day trend: 1.1 MB and 13.3 s for the places. Timed inside the API container: the gold query 1.5–1.8 s, ranking in Python 0.3 s, `json.dumps` 0.02 s; the other ~11 s went on FastAPI's response encoding and gzip of the large body. The full ranking is now computed once and cached per day, kind and period, and each request receives only its slice (order, name/CRS search, up to 500 rows): 8–18 KB, 1.2–1.5 s cold for places, 0.4 s stations, 0.2 s operators, 13–26 ms for another order or a search, a few ms for the warmed live day.
+
+- **Lesson:** time each layer before optimising: the query was not the problem; the payload was.
+- Readings worth a second look before quoting: station punctuality covers trains ending their journey there (Stourbridge Town's shuttle is 100 %), and the 11 Dec capture gap (F41) lowers that day's volumes.
+- Evidence: in-container profile and curl timings, 2026-12-11 15:40–16:00 UTC.
