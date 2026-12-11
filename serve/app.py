@@ -159,6 +159,7 @@ def create_app(
                     )
                 for key in keys:
                     cache.refresh(key, lambda k=key: compute[k[0]](*k[1:]))
+                journey.warm(lake_query, d)  # journey searches on the live day
             except Exception:  # the next round tries again; requests still compute on demand
                 log.exception("cache warming failed")
             stop.wait(WARM_EVERY_S)

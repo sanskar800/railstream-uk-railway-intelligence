@@ -75,6 +75,17 @@ def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
     ]
 
 
+def warm(q, day: date) -> None:
+    """Read the day's train codes so silver's files stay in DuckDB's cache: today's partition is
+    hundreds of small files until the nightly compaction, and a cold search took ~4.5 s."""
+    start, end = day_window(day)
+    q(
+        f"SELECT count(DISTINCT train_id) AS trains FROM {SILVER} "
+        "WHERE actual_ts >= ? AND actual_ts < ?",
+        [start, end],
+    )
+
+
 REPORTS_SQL = f"""
 WITH reports AS (
     SELECT event_type, planned_event_type, actual_ts, planned_ts, gbtt_ts, loc_stanox,
