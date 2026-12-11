@@ -22,6 +22,13 @@ class BridgeSettings(BaseSettings):
     heartbeat_ms: int = 15_000
     # No frame for this long while connected = "feed quiet" (a full day's longest gap was 20 s).
     quiet_after_s: int = 60
+    # stomp.py's connect(wait=True) and a graceful disconnect can wait without limit on a broken
+    # connection: both are abandoned after these (findings F41).
+    connect_timeout_s: float = 30
+    disconnect_timeout_s: float = 10
+    # No frame and no successful subscribe for this long: exit, and Docker starts a fresh process
+    # well inside the broker's 5-minute hold. A hung reconnect lost 7 h of data on 2026-12-11 (F41).
+    stall_exit_s: float = 180
 
     @property
     def effective_client_id(self) -> str:

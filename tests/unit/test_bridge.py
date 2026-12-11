@@ -1,7 +1,9 @@
+import time
 from types import SimpleNamespace
 
 import pytest
 
+from ingest.stomp_bridge import bridge
 from ingest.stomp_bridge.bridge import CaptureListener
 
 
@@ -87,3 +89,60 @@ def test_a_kafka_failure_does_not_affect_capture():
 
     assert [e[0] for e in events] == ["write", "ack"]
     assert listener.take_stats().messages == 2
+
+
+class SilentBroker:
+    """Accepts the connection but never confirms CONNECT; disconnecting hangs (findings F41)."""
+
+    def __init__(self, *args, **kwargs):
+        self.disconnects = 0
+
+    def set_listener(self, name, listener):
+        pass
+
+    def connect(self, *args, **kwargs):
+        pass
+
+    def is_connected(self):
+        return False
+
+    def disconnect(self):
+        self.disconnects += 1
+        time.sleep(30)  # a graceful disconnect on a broken connection can wait forever
+
+
+def silent_settings():
+    return SimpleNamespace(
+        heartbeat_ms=15_000, stomp_host="h", stomp_port=1, username="u",
+        password=SimpleNamespace(get_secret_value=lambda: "p"), effective_client_id="c",
+        subscription_name="s", topic="t", connect_timeout_s=0.3, disconnect_timeout_s=0.2,
+    )  # fmt: skip
+
+
+def test_connect_gives_up_instead_of_waiting_forever(monkeypatch):
+    monkeypatch.setattr(bridge.stomp, "Connection12", SilentBroker)
+    started = time.monotonic()
+    with pytest.raises(TimeoutError, match="did not confirm CONNECT"):
+        bridge._connect(silent_settings(), writer=None, sink=None)
+    assert time.monotonic() - started < 2  # 0.3 s connect + 0.2 s abandoned disconnect
+
+
+def test_watchdog_exits_only_after_the_limit_without_progress():
+    now, exits = [0.0], []
+    dog = bridge.Watchdog(limit_s=180, exit_fn=exits.append, clock=lambda: now[0])
+    now[0] = 170
+    assert not dog.check()
+    dog.progress()  # a frame arrived
+    now[0] = 340
+    assert not dog.check() and exits == []
+    now[0] = 351
+    assert dog.check() and exits == [70]  # Docker's restart policy starts a fresh process
+
+
+def test_every_captured_frame_is_progress_for_the_watchdog():
+    events, beats = [], []
+    listener = CaptureListener(
+        FakeConn(events), FakeWriter(events), on_frame=lambda: beats.append(1)
+    )
+    listener.on_message(frame())
+    assert beats == [1] and events[0][0] == "write"  # counted only once it is safe on disk

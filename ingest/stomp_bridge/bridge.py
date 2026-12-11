@@ -13,7 +13,9 @@ Kafka did not take are reported with their time window and refilled from disk by
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import random
 import threading
 import time
@@ -100,10 +102,17 @@ class Stats:
 class CaptureListener(stomp.ConnectionListener):
     """Called on stomp.py's receiver thread for every frame."""
 
-    def __init__(self, conn, writer: RawCaptureWriter, sink: TrustProducer | None = None) -> None:
+    def __init__(
+        self,
+        conn,
+        writer: RawCaptureWriter,
+        sink: TrustProducer | None = None,
+        on_frame: Callable[[], None] | None = None,
+    ) -> None:
         self.conn = conn
         self.writer = writer
         self.sink = sink
+        self.on_frame = on_frame  # the watchdog's progress signal
         self.stats = Stats()
         self.lock = threading.Lock()
         self.disconnected = threading.Event()
@@ -115,6 +124,8 @@ class CaptureListener(stomp.ConnectionListener):
         self.writer.write(received_at, dict(frame.headers), frame.body)
         # 2. Then acknowledge. STOMP 1.2 acks by the frame's "ack" header.
         self.conn.ack(frame.headers.get("ack") or frame.headers["message-id"])
+        if self.on_frame is not None:
+            self.on_frame()
         try:
             messages = split_frame(frame.body)
         except FrameError:
@@ -152,18 +163,86 @@ class CaptureListener(stomp.ConnectionListener):
         return stats
 
 
-def _connect(settings: BridgeSettings, writer: RawCaptureWriter, sink: TrustProducer | None):
+class Watchdog:
+    """Exit the process when capture makes no progress (no frame, no successful subscribe).
+
+    The last line of defence against any hang, including ones not foreseen: on 2026-12-11 the
+    reconnect blocked inside stomp.py for 7 hours (findings F41). Docker's restart policy
+    starts a fresh process, inside the broker's 5-minute hold, so nothing is lost.
+    """
+
+    def __init__(
+        self,
+        limit_s: float,
+        exit_fn: Callable[[int], None] = os._exit,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.limit_s, self.exit_fn, self.clock = limit_s, exit_fn, clock
+        self._last = clock()
+
+    def progress(self) -> None:
+        self._last = self.clock()
+
+    def stalled_for(self) -> float:
+        return self.clock() - self._last
+
+    def check(self) -> bool:
+        stalled = self.stalled_for()
+        if stalled <= self.limit_s:
+            return False
+        log.critical(
+            "no frame and no connection for %.0fs: exiting so a fresh process starts", stalled
+        )
+        logging.shutdown()
+        self.exit_fn(70)
+        return True
+
+    def watch(self, stop: threading.Event, interval_s: float = 5) -> None:
+        while not stop.wait(interval_s):
+            if self.check():
+                return
+
+
+def _close(conn, timeout_s: float) -> None:
+    """Disconnect, giving up after `timeout_s`: on a broken connection it can wait forever."""
+
+    def disconnect():
+        with contextlib.suppress(Exception):  # already broken; nothing to tidy up
+            conn.disconnect()
+
+    worker = threading.Thread(target=disconnect, daemon=True)
+    worker.start()
+    worker.join(timeout_s)
+    if worker.is_alive():
+        log.warning("disconnect did not finish within %.0fs; abandoned", timeout_s)
+
+
+def _connect(
+    settings: BridgeSettings,
+    writer: RawCaptureWriter,
+    sink: TrustProducer | None,
+    on_frame: Callable[[], None] | None = None,
+):
     hb = settings.heartbeat_ms
     conn = stomp.Connection12([(settings.stomp_host, settings.stomp_port)], heartbeats=(hb, hb))
-    listener = CaptureListener(conn, writer, sink)
+    listener = CaptureListener(conn, writer, sink, on_frame)
     conn.set_listener("capture", listener)
     # client-id + activemq.subscriptionName + per-message ACK = durable subscription.
+    # Not wait=True: stomp.py then waits for CONNECTED without any limit (findings F41).
     conn.connect(
         settings.username,
         settings.password.get_secret_value(),
-        wait=True,
+        wait=False,
         headers={"client-id": settings.effective_client_id},
     )
+    deadline = time.monotonic() + settings.connect_timeout_s
+    while not conn.is_connected():
+        if time.monotonic() > deadline:
+            _close(conn, settings.disconnect_timeout_s)
+            raise TimeoutError(
+                f"broker did not confirm CONNECT within {settings.connect_timeout_s:.0f}s"
+            )
+        time.sleep(0.1)
     conn.subscribe(
         destination=f"/topic/{settings.topic}",
         id=settings.subscription_name,
@@ -209,13 +288,15 @@ def run(
         log.info("compressed %d completed hour file(s) left from a previous run", len(compressed))
 
     backoff = Backoff()
+    watchdog = Watchdog(settings.stall_exit_s)
+    threading.Thread(target=watchdog.watch, args=(stop,), daemon=True, name="watchdog").start()
     # "Away since" the last frame on disk, so a gap across a restart is detected too.
     disconnected_at: datetime | None = writer.last_received_at()
     if disconnected_at is not None:
         log.info("last captured frame on disk: %s", disconnected_at.isoformat())
     while not stop.is_set():
         try:
-            conn, listener = _connect(settings, writer, sink)
+            conn, listener = _connect(settings, writer, sink, watchdog.progress)
         except Exception as exc:  # network errors, refused login, broker unavailable
             delay = backoff.next_delay()
             log.warning("connect failed (%r); retrying in %.1fs", exc, delay)
@@ -223,6 +304,7 @@ def run(
             continue
 
         backoff.reset()
+        watchdog.progress()
         log.info(
             "subscribed to /topic/%s (client-id: %s, durable: %s)",
             settings.topic, settings.effective_client_id, settings.subscription_name,
@@ -250,7 +332,7 @@ def run(
             disconnected_at = datetime.now(UTC)
             log.warning("disconnected from broker; reconnecting")
         if conn.is_connected():
-            conn.disconnect()
+            _close(conn, settings.disconnect_timeout_s)
 
     writer.close()
     if sink is not None:
