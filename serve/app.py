@@ -23,7 +23,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from serve import gold
+from serve import gold, journey
 from serve.cache import TTLCache
 
 log = logging.getLogger("railstream.api")
@@ -122,6 +122,10 @@ def create_app(
         "incident": lambda d, stanox, start: gold.incident(
             lake_query, stanox, start, lookup("coordinates"), lookup("operator_names")
         ),
+        "journeys": lambda d, code: journey.search(lake_query, d, code, lookup("operator_names")),
+        "journey": lambda d, train_id: journey.journey(
+            lake_query, train_id, d, lookup("coordinates"), lookup("operator_names")
+        ),
     }
 
     def ttl_for(args: tuple) -> float | None:
@@ -201,6 +205,34 @@ def create_app(
         result = cached("incident", day, stanox, start)
         if result is None:
             raise HTTPException(status_code=404, detail="No such incident.")
+        return result
+
+    @app.get("/api/journeys", tags=["journeys"], summary="Trains that ran as a headcode")
+    def journeys(
+        headcode: Annotated[
+            str,
+            Query(pattern=r"^[0-9][A-Za-z][0-9]{2}$", description="Public train code, e.g. 1Y07"),
+        ],
+        day: date | None = Day,
+    ) -> list[dict]:
+        d = resolve(day)
+        return cached("journeys", d, headcode.upper())
+
+    @app.get(
+        "/api/journeys/{train_id}",
+        tags=["journeys"],
+        summary="One train's journey: every report, its losses and the incidents behind them",
+    )
+    def train_journey(
+        train_id: Annotated[
+            str, Path(pattern=r"^[0-9A-Z]{10}$", description="TRUST train_id, from /api/journeys")
+        ],
+        day: date | None = Day,
+    ) -> dict:
+        d = resolve(day)
+        result = cached("journey", d, train_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="No journey for this train on this day.")
         return result
 
     @app.get("/api/rankings/operators", tags=["gold"], summary="Operators by on-time %")
