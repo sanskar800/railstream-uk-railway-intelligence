@@ -527,3 +527,14 @@ Task 12a.4: `/api/days`, `/api/pulse`, `/api/hotspots`, `/api/incidents`, `/api/
 - **Bug found on deploy:** `/api/rankings/operators?min_arrivals=0` returned a 500: an operator seen earlier in the 14-day trend but not on the chosen day had no figure for that day. The unit tests had every operator running every day; a case for it was added.
 - Unit tests run the real SQL against an in-memory DuckDB with tables named like the lake (12 tests, hand-checked numbers).
 - Evidence: `check_api_golden.py` output, 2026-12-10 14:05 UTC.
+
+## F41. The capture bridge hung on a reconnect for 7 hours; fixed with bounded calls and a watchdog (2026-12-11)
+
+At 05:41-05:46 UTC the bridge's connection to the broker flapped (disconnects and reconnects at 05:41, 05:42, 05:43, 05:45). At 05:46:13 a heartbeat timeout logged "disconnected from broker; reconnecting", and then **nothing for 7 hours**: no reconnect, no error. The feed-stale alarm fired as designed (feed age above 300 s for 431 minutes since 10 Dec, all of them this outage), but at that hour nobody could act inside the broker's 5-minute hold. Restarted by hand at 12:57; the bridge reported `DATA GAP: disconnected 26101s`: **about 7 h 10 min of TRUST lost for good (05:42:29-12:52 UTC, the morning peak)**.
+
+- **Cause:** stomp.py 9.0's `connect(wait=True)` calls `wait_for_connection()` without a limit; even its `timeout` argument only sets how often the wait loop re-checks, and the loop continues while the transport runs and is not connected. A broker that accepts the TCP connection but never sends CONNECTED (for example while it still holds the previous session of the same client-id) blocks the bridge forever. A graceful `disconnect()` on a broken connection can wait the same way.
+- **Fix:** connect without `wait`, poll `is_connected()` for at most 30 s, then give up and retry with backoff; disconnects run in a thread abandoned after 10 s. A **watchdog** thread exits the process after 3 minutes without a frame or a successful subscribe; the container's `unless-stopped` policy (checked in the file and on the running container) restarts it inside the 5-minute hold, whatever the hang. Unit tests: a broker that never confirms CONNECT and whose disconnect hangs makes `_connect` raise within 0.5 s; the watchdog exits only after its limit; every frame counts as progress once it is on disk.
+- Deployed 13:01:42: `reconnected after 6s`, no gap; `verify-deploy` ok on the capture VM.
+- **Lesson:** an alarm alone cannot protect a 5-minute window at 05:46; the system has to heal itself first and alert second. Every call to an external system needs an overall time limit.
+- 11 Dec is incomplete in bronze, silver and gold for 05:42-12:52; the daily quality check on 12 Dec should flag it (empty hours, volume against last week).
+- Evidence: bridge logs, `feed_age_seconds` journal, stomp.py 9.0 `transport.wait_for_connection` and `protocol.connect` source, 2026-12-11 12:56-13:05 UTC.
