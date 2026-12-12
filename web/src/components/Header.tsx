@@ -10,6 +10,7 @@ const NAV = [
   { to: "/journeys", label: "Journeys" },
   { to: "/rankings", label: "Rankings" },
   { to: "/explorer", label: "Explorer" },
+  { to: "/status", label: "Status" },
 ];
 
 export function Logo() {

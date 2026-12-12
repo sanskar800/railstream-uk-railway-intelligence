@@ -178,7 +178,7 @@ def lake() -> duckdb.DuckDBPyConnection:
         "SET TimeZone = 'UTC'; ATTACH ':memory:' AS lake; CREATE SCHEMA lake.ops; CREATE SCHEMA lake.gold"
     )
     db.execute(
-        "CREATE TABLE lake.gold.punctuality_hourly AS SELECT TIMESTAMPTZ '2026-12-12 22:30:00+00' AS latest_received_at"
+        "CREATE TABLE lake.gold.punctuality_hourly AS SELECT TIMESTAMPTZ '2026-12-12 22:30:00+00' AS latest_received_at, current_date AS local_date"
     )
     db.execute(
         "CREATE TABLE lake.ops.quality_checks AS SELECT * FROM (VALUES "

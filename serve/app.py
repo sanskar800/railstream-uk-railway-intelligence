@@ -34,6 +34,8 @@ FINAL_DAY_TTL_S = 6 * 3600
 WARM_EVERY_S = 240  # under the 300 s TTL, so the live day's common requests never go cold
 LOOKUP_TTL_S = 3600  # coordinates and operator names: small tables that rarely change
 STATUS_TTL_S = 15  # the status file changes every minute
+# Checks and maintenance change once a day; gold's newest event once per build (every 15 min).
+STATUS_LAKE_TTL_S = {"quality": 600, "maintenance": 600, "gold_latest": 300}
 
 UNOFFICIAL = (
     "Unofficial; built on open data. Not affiliated with Network Rail or any train operator."
@@ -168,6 +170,11 @@ def create_app(
                 journey.warm(lake_query, d)  # journey searches on the live day
             except Exception:  # the next round tries again; requests still compute on demand
                 log.exception("cache warming failed")
+            try:  # separately: the status page matters most when the rest is failing
+                for name, read in status.LAKE_PARTS.items():
+                    cache.refresh(("status", name), lambda r=read: r(state["lake"].query))
+            except Exception:
+                log.exception("status warming failed")
             stop.wait(WARM_EVERY_S)
 
     Day = Query(None, description="UK local date (YYYY-MM-DD); default: the latest day in gold")
@@ -292,10 +299,16 @@ def create_app(
 
     status_dir = FilePath(os.environ.get("API_STATUS_DIR", "/status"))
 
+    def status_part(name: str, read):
+        """Lake parts of the status page, cached on their own TTLs and warmed (warm_loop)."""
+        return cache.get(
+            ("status", name), lambda: read(state["lake"].query), STATUS_LAKE_TTL_S[name]
+        )
+
     @app.get("/api/status", tags=["meta"], summary="Freshness per layer, checks, jobs, alarms")
     def system_status() -> dict:
         def read():
-            return status.status(state["lake"].query, status_dir)
+            return status.status(state["lake"].query, status_dir, through=status_part)
 
         return cache.get(("status",), read, STATUS_TTL_S)
 

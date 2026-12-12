@@ -4,6 +4,7 @@ import { Header } from "./components/Header";
 import { Explorer } from "./pages/Explorer";
 import { Journeys } from "./pages/Journeys";
 import { Rankings } from "./pages/Rankings";
+import { Status } from "./pages/Status";
 import { MapPage } from "./pages/MapPage";
 import { Pulse } from "./pages/Pulse";
 
@@ -17,6 +18,7 @@ export function App() {
         <Route path="/journeys" element={<Journeys />} />
         <Route path="/rankings" element={<Rankings />} />
         <Route path="/explorer" element={<Explorer />} />
+        <Route path="/status" element={<Status />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <footer className="footer">

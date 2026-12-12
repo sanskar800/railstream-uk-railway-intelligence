@@ -232,6 +232,72 @@ export interface Station {
   incidents: Incident[];
 }
 
+// --- System status (serve/status.py, metrics.md §8b) ---
+
+export type Health = "ok" | "late" | "down" | "unknown";
+
+export interface StatusLayer {
+  key: "feed" | "bronze" | "silver" | "gold" | "end_to_end";
+  label: string;
+  meaning: string;
+  age_s: number | null;
+  ok_s: number;
+  late_s: number;
+  state: Health;
+}
+
+export interface StatusJob {
+  dag_id: string;
+  state: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_s: number | null;
+  last_success_at: string | null;
+  days: { day: string; ok: number; failed: number }[];
+}
+
+export interface QualityCheck {
+  table_name: string;
+  check_name: string;
+  description: string | null;
+  passed: boolean;
+  value: number | null;
+  rule: string;
+}
+
+export interface MaintenanceRun {
+  table_name: string;
+  started_at: string;
+  duration_s: number | null;
+  data_files_before: number | null;
+  data_files_after: number | null;
+  delete_files_before: number | null;
+  delete_files_after: number | null;
+  snapshots_before: number | null;
+  snapshots_after: number | null;
+  data_bytes_before: number | null;
+  data_bytes_after: number | null;
+}
+
+export interface SystemStatus {
+  now: string;
+  overall: { state: Health; problems: { level: Health; text: string }[] };
+  lake_readable: boolean;
+  monitor: { measured_at: string | null; age_s: number | null; reporting: boolean; errors: string[] };
+  layers: StatusLayer[];
+  disk_used_pct: number | null;
+  jobs: StatusJob[];
+  containers: { service: string; state: string; health: string | null; exit_code: number; restarts: number; started_at: string }[];
+  alarms: { readable: boolean; reason?: string; items?: { name: string; status: string; severity: string; since: string | null }[] };
+  quality: {
+    latest: { run_at: string; checked_day: string; checks: number; passed: number } | null;
+    checks: QualityCheck[];
+    runs: { run_at: string; checked_day: string; checks: number; passed: number }[];
+  };
+  maintenance: { started_at: string | null; tables: MaintenanceRun[] };
+  history: { bucket_s: number; t: number[]; feed: (number | null)[]; bronze: (number | null)[]; silver: (number | null)[]; gold: (number | null)[]; disk: (number | null)[] };
+}
+
 // --- Data Explorer (serve/explorer.py, ADR-019) ---
 
 export interface ExplorerSession { enabled: boolean; signed_in: boolean }
@@ -346,5 +412,6 @@ export const api = {
   rankings: (kind: RankingKind, period: number, day?: string, view: { order?: "best" | "worst"; q?: string; limit?: number } = {}) =>
     get<Rankings>("/rankings", { kind, period, day, ...view }),
   operators: (day?: string, days = 14) => get<OperatorRank[]>("/rankings/operators", { day, days }),
+  status: () => get<SystemStatus>("/status"),
   station: (code: string, day?: string) => get<Station>(`/stations/${encodeURIComponent(code)}`, { day }),
 };

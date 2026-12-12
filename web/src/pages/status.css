@@ -1,0 +1,85 @@
+/* System Status (12c.4). Status colours are reserved for state and always come with an icon and
+   a label (never colour alone). */
+.status-page {
+  --good: #0aac23;
+  --good-soft: #e7f7ea;
+  --warn: #fbb315;
+  --warn-soft: #fff6e0;
+  --bad: #dc3c3d;
+  --bad-soft: #fdecec;
+  --unknown: #8a919c;
+  --unknown-soft: #f0f1f3;
+}
+.status-page header p { max-width: 760px; margin-top: 8px; }
+.status-page .card { display: flex; flex-direction: column; gap: 10px; }
+.small { font-size: 13px; }
+.spaced { margin-top: 12px; }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.badge > span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 800; color: #fff; }
+.badge-ok { background: var(--good-soft); }
+.badge-ok > span { background: var(--good); }
+.badge-late { background: var(--warn-soft); }
+.badge-late > span { background: var(--warn); color: #0b0b0b; }
+.badge-down { background: var(--bad-soft); }
+.badge-down > span { background: var(--bad); }
+.badge-unknown { background: var(--unknown-soft); }
+.badge-unknown > span { background: var(--unknown); }
+
+.headline { border-left: 6px solid var(--good); }
+.headline-late { border-left-color: var(--warn); }
+.headline-down { border-left-color: var(--bad); }
+.headline-unknown { border-left-color: var(--unknown); }
+.headline-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.headline-top .badge { font-size: 18px; padding: 6px 14px 6px 6px; }
+.headline-top .badge > span { width: 26px; height: 26px; font-size: 14px; }
+.problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+
+.layers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; counter-reset: layer; }
+.layer { position: relative; background: var(--surface-soft); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; border-top: 4px solid var(--good); }
+.layer-late { border-top-color: var(--warn); }
+.layer-down { border-top-color: var(--bad); }
+.layer-unknown { border-top-color: var(--unknown); }
+.layer:not(:last-child)::after { content: "→"; position: absolute; right: -11px; top: 40px; color: var(--muted-2); font-weight: 700; }
+.layer-name { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.layer-age { font-size: 26px; font-weight: 700; letter-spacing: -0.01em; }
+.layer .badge { align-self: flex-start; }
+
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.age-chart { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.age-chart figcaption { font-size: 14px; font-weight: 600; }
+.age-plot { position: relative; }
+.age-plot svg { display: block; width: 100%; height: auto; overflow: visible; cursor: crosshair; }
+.age-plot svg:focus-visible { outline: 2px solid var(--on-time-bar); outline-offset: 2px; border-radius: 4px; }
+.age-chart .axis { stroke: var(--hairline); stroke-width: 1; }
+.age-chart .limit { stroke: var(--muted-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.age-chart .limit-label, .age-chart .tick { font-size: 11px; fill: var(--muted-2); font-family: var(--font); }
+.age-chart .age-line { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.age-chart .crosshair { stroke: var(--muted-2); stroke-width: 1; }
+.age-chart .age-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
+.age-tip { position: absolute; top: -6px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 8px; padding: 5px 9px; font-size: 12px; pointer-events: none; display: flex; flex-direction: column; white-space: nowrap; }
+.age-tip strong { font-size: 14px; }
+.age-tip span { opacity: 0.8; }
+
+.status-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.status-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted-2); padding: 6px 10px; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+.status-table td { padding: 8px 10px; border-bottom: 1px solid var(--hairline-soft); vertical-align: top; }
+.status-table .num { text-align: right; white-space: nowrap; }
+
+.day-strip { display: flex; gap: 4px; }
+.day { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; font-size: 11px; font-weight: 800; vertical-align: middle; margin-right: 3px; }
+.day-ok { background: var(--good); }
+.day-late { background: var(--warn); color: #0b0b0b; }
+.day-down { background: var(--bad); color: #fff; }
+.day-unknown { background: var(--unknown-soft); color: var(--muted-2); }
+
+.status-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.meter { height: 10px; border-radius: 5px; background: var(--hairline-soft); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--ink-2); border-radius: 5px; }
+
+@media (max-width: 1000px) {
+  .layers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .layer::after { display: none; }
+  .charts, .status-grid { grid-template-columns: minmax(0, 1fr); }
+}

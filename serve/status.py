@@ -128,7 +128,11 @@ def maintenance(q) -> dict:
 
 
 def gold_latest_received(q) -> str | None:
-    rows = q(f"SELECT max(latest_received_at) AS latest FROM {GOLD}")
+    # Recent days only: Iceberg's file statistics let DuckDB skip the rest (18.8 s -> ~2 s cold
+    # under load on the VM). The newest event is always in today's or yesterday's rows.
+    rows = q(
+        f"SELECT max(latest_received_at) AS latest FROM {GOLD} WHERE local_date >= current_date - 1"
+    )
     return rows[0]["latest"] if rows else None
 
 
@@ -162,8 +166,15 @@ def overall(layer_list: list[dict], host: dict | None, host_age_s: float | None,
     return {"state": level, "problems": problems}
 
 
-def status(q, status_dir: Path, now: datetime | None = None) -> dict:
+# The lake parts: change daily (checks, maintenance) or per gold build (freshness). The API
+# caches and warms them on their own TTLs; the minute file is read on every refresh.
+LAKE_PARTS = {"quality": quality, "maintenance": maintenance, "gold_latest": gold_latest_received}
+
+
+def status(q, status_dir: Path, now: datetime | None = None, through=None) -> dict:
+    """`through(name, read)` returns a lake part (the API passes its cache); default: read now."""
     now = now or datetime.now(UTC)
+    through = through or (lambda _name, read: read(q))
     path = status_dir / "status.json"
     host = read_json(path)
     host_age_s = None
@@ -173,8 +184,9 @@ def status(q, status_dir: Path, now: datetime | None = None) -> dict:
 
     def from_lake(read, fallback):
         nonlocal lake_ok
+        name = next(k for k, v in LAKE_PARTS.items() if v is read)
         try:
-            return read(q)
+            return through(name, read)
         except Exception:  # the page must still show the host's view when the lake is down
             lake_ok = False
             return fallback
