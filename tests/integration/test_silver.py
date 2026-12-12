@@ -1,4 +1,5 @@
-"""Silver integration scenario: adds isolated retained data; no drops or kills."""
+"""Silver integration scenarios on isolated tables, topics and checkpoints, removed after every
+run, pass or fail (scenario_cleanup); the real silver tables are never touched."""
 
 import json
 import subprocess

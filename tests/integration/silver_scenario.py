@@ -1,4 +1,4 @@
-"""Run in the Spark image on isolated tables/topic; removed after a pass (scenario_cleanup)."""
+"""Run in the Spark image on isolated tables/topic; removed after every run (scenario_cleanup)."""
 
 import copy
 import json
@@ -19,13 +19,22 @@ from streaming.silver import create_tables, process_batch
 def main():
     tag = uuid.uuid4().hex[:8]
     namespace, topic = f"silver_it_{tag}", f"it.silver.dlq.{tag}"
-    checkpoint, bootstrap = f"/checkpoints/silver_it_{tag}", "redpanda:9092"
+    checkpoint = f"/checkpoints/silver_it_{tag}"
+    spark = build_session("silver_scenario")
+    spark.sparkContext.setLogLevel("ERROR")
+    try:
+        check(spark, tag, namespace, topic, checkpoint)
+    finally:
+        remove_scenario(spark, namespace, topic, checkpoint)  # also after a failure
+        spark.stop()
+
+
+def check(spark, tag, namespace, topic, checkpoint):
+    bootstrap = "redpanda:9092"
     admin = AdminClient({"bootstrap.servers": bootstrap})
     admin.create_topics([NewTopic(topic, 1, 1, config={"retention.ms": "86400000"})])[
         topic
     ].result()
-    spark = build_session("silver_scenario")
-    spark.sparkContext.setLogLevel("ERROR")
     create_tables(spark, namespace)
     source = f"{namespace}.input"
     spark.sql(DDL.format(table=source))
@@ -150,13 +159,11 @@ def main():
                     "newer_revision_clears_conflict",
                     "reject_failure_retry",
                 ],
-                "cleanup": "isolated tables, checkpoint and topic removed after the pass",
+                "cleanup": "isolated tables, checkpoint and topic removed after every run",
             }
         ),
         flush=True,
     )
-    remove_scenario(spark, namespace, topic, checkpoint)
-    spark.stop()
 
 
 if __name__ == "__main__":

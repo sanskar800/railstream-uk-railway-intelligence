@@ -51,13 +51,21 @@ def load_locations(spark, path: Path, table="ref.locations"):
 
 def main():
     tag = uuid.uuid4().hex[:8]
-    ns = f"silver_state_{tag}"
-    ref, source, checkpoint = f"{ns}.locations", f"{ns}.input", f"/checkpoints/state_{tag}"
+    ns, checkpoint = f"silver_state_{tag}", f"/checkpoints/state_{tag}"
     topic = f"it.silver.state.dlq.{tag}"
-    admin = AdminClient({"bootstrap.servers": "redpanda:9092"})
-    admin.create_topics([NewTopic(topic, 1, 1)])[topic].result()
     spark = build_session("silver_state_scenario")
     spark.sparkContext.setLogLevel("ERROR")
+    try:
+        check(spark, tag, ns, topic, checkpoint)
+    finally:
+        remove_scenario(spark, ns, topic, checkpoint)  # also after a failure
+        spark.stop()
+
+
+def check(spark, tag, ns, topic, checkpoint):
+    ref, source = f"{ns}.locations", f"{ns}.input"
+    admin = AdminClient({"bootstrap.servers": "redpanda:9092"})
+    admin.create_topics([NewTopic(topic, 1, 1)])[topic].result()
     create_tables(spark, ns)
     spark.sql(DDL.format(table=source))
     schema = spark.table(source).schema
@@ -213,13 +221,11 @@ def main():
                     "reference_load_idempotent",
                     "reference_refresh_on_replay",
                 ],
-                "cleanup": "isolated tables, topic and checkpoint removed after the pass",
+                "cleanup": "isolated tables, topic and checkpoint removed after every run",
             }
         ),
         flush=True,
     )
-    remove_scenario(spark, ns, topic, checkpoint)
-    spark.stop()
 
 
 if __name__ == "__main__":
