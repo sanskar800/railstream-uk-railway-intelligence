@@ -382,7 +382,9 @@ class Sandbox:
 def open_sandbox(env: dict) -> Sandbox:
     from serve.lake import open_lake
 
-    db = open_lake(env, env.get("EXPLORER_DUCKDB_MEMORY", "256MB"), threads=1)
+    # 2 threads: DuckDB overlaps S3 reads with them; 1 made cold reads ~2x slower (ADR-019).
+    threads = int(env.get("EXPLORER_DUCKDB_THREADS", "2"))
+    db = open_lake(env, env.get("EXPLORER_DUCKDB_MEMORY", "256MB"), threads=threads)
     lock(db, [f"s3://{env.get('WAREHOUSE_BUCKET', 'warehouse')}/"])
     return Sandbox(db)
 

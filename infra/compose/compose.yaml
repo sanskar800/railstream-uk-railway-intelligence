@@ -315,6 +315,7 @@ services:
       # Data Explorer (12c.3, ADR-019): no password (or under 12 characters) = Explorer off.
       EXPLORER_PASSWORD: ${EXPLORER_PASSWORD:-}
       EXPLORER_DUCKDB_MEMORY: 256MB   # its own locked DuckDB, opened on first use
+      EXPLORER_DUCKDB_THREADS: "2"
     ports:
       - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
     depends_on:
