@@ -312,6 +312,9 @@ services:
       API_DUCKDB_MEMORY: 512MB
       API_CACHE_TTL_S: "300"
       API_CACHE_WARM: "1"      # keep the live day's common requests warm
+      # Data Explorer (12c.3, ADR-019): no password (or under 12 characters) = Explorer off.
+      EXPLORER_PASSWORD: ${EXPLORER_PASSWORD:-}
+      EXPLORER_DUCKDB_MEMORY: 256MB   # its own locked DuckDB, opened on first use
     ports:
       - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
     depends_on:
@@ -323,7 +326,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-    mem_limit: 1024m            # DuckDB capped at 512 MB + Python; shares the VM with the pipeline
+    mem_limit: 1280m            # DuckDB 512 MB + Explorer 256 MB + Python; shares the VM
     restart: unless-stopped
     logging: *default-logging
 

@@ -24,6 +24,7 @@ An ADR records **one** significant decision: the context, the options considered
 | [016](016-merge-on-read-for-silver-current-calls.md) | Merge-on-read for silver's current-call table; snapshot retention per table (bronze 3 days, silver 12 hours) | Accepted (2026-11-23) |
 | [017](017-dbt-duckdb-gold-in-iceberg.md) | Gold in Iceberg via dbt-duckdb: a scoped storage key for DuckDB (no remote signing) and a transactional `iceberg_table` materialization | Accepted (2026-11-23) |
 | [018](018-rolling-gold-rebuild-window.md) | Gold rebuilds a rolling 3-day window and is compacted nightly (DuckDB's DELETE leaves data files behind) | Accepted (2026-11-24) |
+| [019](019-data-explorer-sandbox-and-login.md) | The Data Explorer runs user SQL in a separate, locked DuckDB behind a password login | Accepted (2026-12-12) |
 
 Smaller decisions and accepted deviations from the spec are listed in [architecture.md §6](../architecture.md#6-deviations-from-the-original-specification); what the build revealed is in [findings.md](../findings.md).
 

@@ -23,6 +23,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from serve import explorer as data_explorer
 from serve import gold, journey, rankings
 from serve.cache import TTLCache
 
@@ -43,8 +44,10 @@ def create_app(
     cache_ttl_s: float | None = None,
     web_dir: str | None = None,
     warm: bool | None = None,
+    explorer: tuple | None = None,
 ) -> FastAPI:
-    """`lake` is injected in tests; in production it is created at startup."""
+    """`lake` and `explorer` (Login, Catalog, sandbox factory) are injected in tests; in
+    production they are created from the environment."""
     state = {"lake": lake}
     cache = TTLCache(
         cache_ttl_s if cache_ttl_s is not None else float(os.environ.get("API_CACHE_TTL_S", "300"))
@@ -285,6 +288,10 @@ def create_app(
             lambda: gold.station(lake_query, location, d),
             ttl_for((d,)),
         )
+
+    # Data Explorer (12c.3): catalog, previews and read-only SQL behind a login (ADR-019).
+    login, catalog, sandbox = explorer or data_explorer.from_env(dict(os.environ))
+    app.include_router(data_explorer.router(login, catalog, sandbox, cache))
 
     # The product frontend (web/, built into the image): static assets, and index.html for every
     # app route (/map, /journeys ...) so the browser's router can take over.
