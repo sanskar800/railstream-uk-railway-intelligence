@@ -34,3 +34,7 @@ Tested end to end with deliberate outages (findings F36). With the original defi
 ## Update 2026-12-10: pipeline health is measured, not alarmed
 
 `ops/pipeline_health.py` now publishes, with the feed age every minute: `table_commit_age_seconds` (bronze, silver, gold), `gold_build_failures_1h`, `daily_job_failures_24h` and `container_crashes` (findings F38). Alarms stay on what cannot be recovered: capture (feed stale, monitoring silent) and disk. Everything after capture is recoverable from the archive and Kafka (backfill, replay; F38: two weeks of failures lost nothing), so its metrics feed the app's system status page (task 12c.4) instead of emails. Decided with the user: alerting effort matched to the cost of each failure, for a project with a fixed lifetime.
+
+## Update 2026-12-12: the status page shows what is measured
+
+The same minute job now also writes what it measured to `data/status/` (ops/status.py), and the app's `/status` page shows it with the lake's own view (task 12c.4, metrics.md §8b): freshness per layer against its schedule, the scheduled jobs per day, quality checks, maintenance, containers, disk and 24 hours of history. The API container is given the file read-only; it gets no Docker socket, database or cloud credentials. Reading the alarms' states needs `read alarms` for the dynamic group (development.md); until it is granted the page says so.

@@ -15,6 +15,12 @@ export function age(seconds: number | null): string {
   return `${d} d${h % 24 ? ` ${h % 24} h` : ""}`;
 }
 
+/** How long something took: like `age`, but a few seconds is "3 s", not "now". */
+export function took(seconds: number | null): string {
+  if (seconds === null) return "–";
+  return seconds < 90 ? `${Math.max(1, Math.round(seconds))} s` : age(seconds);
+}
+
 /** Seconds since an ISO time, from the server's clock (`now`), so a skewed laptop clock does not matter. */
 export function since(iso: string | null, nowIso: string): number | null {
   return iso ? Math.max(0, (Date.parse(nowIso) - Date.parse(iso)) / 1000) : null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { age, change, checkValue, dayState, jobState, lastDays, since } from "./status";
+import { age, change, checkValue, dayState, jobState, lastDays, since, took } from "./status";
 
 describe("status helpers", () => {
   it("writes ages for people", () => {
@@ -11,6 +11,10 @@ describe("status helpers", () => {
     expect(age(7500)).toBe("2 h 5 min");
     expect(age(7200)).toBe("2 h");
     expect(age(3 * 86400 + 4 * 3600)).toBe("3 d 4 h");
+    expect(took(0.4)).toBe("1 s");
+    expect(took(56)).toBe("56 s");
+    expect(took(533)).toBe("9 min");
+    expect(took(null)).toBe("–");
   });
 
   it("measures time from the server's clock", () => {

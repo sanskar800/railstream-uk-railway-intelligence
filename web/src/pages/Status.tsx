@@ -1,7 +1,7 @@
 import { api, type Health, type SystemStatus } from "../api";
 import { AgeChart } from "../components/AgeChart";
 import { bytes, londonTime } from "../explorer";
-import { age, change, checkValue, dayState, HEADLINE, JOBS, jobState, lastDays, since, STATE_ICON, STATE_LABEL } from "../status";
+import { age, change, checkValue, dayState, HEADLINE, JOBS, jobState, lastDays, since, STATE_ICON, STATE_LABEL, took } from "../status";
 import { useApi } from "../useApi";
 import "./status.css";
 
@@ -121,7 +121,7 @@ function StatusView({ s }: { s: SystemStatus }) {
                       <Badge state={jobState(j.state)} label={j.state ?? "never"} />
                       <div className="muted small">{j.started_at ? `${age(since(j.started_at, s.now))} ago` : ""}</div>
                     </td>
-                    <td className="num">{j.duration_s === null ? "–" : age(j.duration_s)}</td>
+                    <td className="num">{took(j.duration_s)}</td>
                     <td className="small">{j.last_success_at ? `${age(since(j.last_success_at, s.now))} ago` : "never"}</td>
                     <td>
                       <div className="day-strip">
@@ -245,7 +245,7 @@ function StatusView({ s }: { s: SystemStatus }) {
                   <td className="num">
                     {m.data_bytes_before === null ? "–" : `${bytes(m.data_bytes_before)} → ${bytes(m.data_bytes_after)}`}
                   </td>
-                  <td className="num">{m.duration_s === null ? "–" : age(m.duration_s)}</td>
+                  <td className="num">{took(m.duration_s)}</td>
                 </tr>
               ))}
             </tbody>

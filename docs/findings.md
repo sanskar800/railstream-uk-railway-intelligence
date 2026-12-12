@@ -587,3 +587,25 @@ The Explorer (task 12c.3, ADR-019) runs browser SQL in a second, locked DuckDB i
 - **What the catalog shows:** `gold.incident_events` had 243 snapshots, 74 delete files and 2.76 M deleted positions for 3.37 M live rows at 22:23 UTC. Every 15 minutes the rolling rebuild (ADR-018) commits a `delete` of the 3-day window (~43 k positions) and an `append` of its replacement. The nightly compaction folds these in. Silver: 26.7 M rows in 1,484 data files and 1,079 delete files; its metadata is ~3 MB, with 1,857 snapshots.
 - **Leftovers:** the catalog still holds namespaces from integration-test runs (`silver_it_55818841`, `silver_it_76597a85`, `silver_state_1679e585`). The Explorer lists only the five real layers; the leftovers could be dropped. **Resolved 2026-12-12:** all three came from failed silver scenario runs on 26 Nov (one snapshot in each `input` table; a passing run makes 3-4), because the cleanup ran only after a pass. The scenarios now clean up in `finally`; checked on the VM with an injected failure and with two passing runs, none of which left a namespace, topic or checkpoint. The 3 namespaces (13 tables), their 3 DLQ topics and 3 checkpoints were then dropped; the catalog lists only bronze, silver, gold, ref, ops.
 - Evidence: e2e script output and screenshots, 2026-12-12 22:20–22:40 UTC.
+
+## F47. The status page's first reading: everything fresh, one honest failure, and why a status endpoint needs its own cache (2026-12-12)
+
+`/status` (task 12c.4, metrics.md §8b) on its first deploy, 22:46–23:00 UTC:
+
+- **Fresh everywhere:** feed 39 s, bronze 2 min, silver 69 s, gold 6 min, end to end 9 min.
+- **Headline "needs attention", correctly.** Two failed quality checks for 11 Dec: 6 empty bronze hours, and volume at 0.65 of the same weekday a week earlier. That is the capture gap of F41. The quality job failed that morning as designed, but nobody saw it until this page. The alarms only cover capture and disk (ADR-014), so it sent no email.
+- **Scheduled jobs per day:**
+  - `build_gold` had runs that all failed on 4–6 Dec (the stale period of F43, since rebuilt), 80 failed on 9 Dec and 21 on 11 Dec. 0 failed on 12 Dec: 87 runs, last one 9 min long.
+  - Maintenance failed on 6 and 9 Dec.
+  - Per-day squares make a bad day visible at a glance, where a 7-day total (222 failed) hid that the failures had stopped.
+- **Last night's compaction:**
+  - Gold tables went from ~150 files and 75 delete files to 1–4 files and 0 deletes; `incident_events` from 131 MB to 17.2 MB, `punctuality_hourly` from 40.1 MB to 4.3 MB.
+  - Silver went from 2,249 files and 770 delete files to 291 files and 37 delete files, in 5 min.
+  - Bronze took 14 min and still keeps 3,897 snapshots (worth checking its expiry policy).
+- **Containers:** `spark-bronze` has restarted 8 times and `spark-silver` once since 10 Dec. Docker brought them back each time.
+- **Speed:**
+  - The first version read the lake on every request: 27 s cold. Most of it was `max(latest_received_at)` over all of gold: 18.8 s cold, 4.9 s warm, with the VM's load average at 12–15 during a gold build.
+  - Two fixes: read only today and yesterday (DuckDB skips the other files by their statistics), and cache and warm the lake parts on their own TTLs (checks and maintenance 10 min, gold freshness 5 min), while the minute file is re-read every 15 s.
+  - Result: 1.9 s right after a restart, then 3–9 ms.
+- **Alarm states** are not shown yet: the VM's identity may publish metrics but not read alarms (404 NotAuthorizedOrNotFound). That needs one statement in the policy (development.md).
+- Evidence: status.json and API timings on the VM, screenshot 2026-12-12 ~23:00 UTC.
