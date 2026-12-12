@@ -138,10 +138,27 @@ def main() -> None:
         failure = f"cannot read {TOPIC}: {exc}"
     finally:
         consumer.close()
+    meta = None
     if not args.dry_run:
         meta = instance_metadata()
         payloads = [metric_payload(n, v, d, meta["compartmentId"], now) for n, v, d in measurements]
         publish(payloads, meta["canonicalRegionName"])
+    # Last, and guarded: the status page's file (ops/status.py, task 12c.4) must never stop the
+    # metrics above from going out.
+    try:
+        from ops.status import write_status
+
+        write_status(
+            now,
+            feed_age_s=next((v for n, v, _ in measurements if n == METRIC), None),
+            feed_error=failure,
+            disk_used_pct=disk,
+            measurements=health,
+            errors=health_errors,
+            meta=meta,
+        )
+    except Exception as exc:
+        print(f"warning: status file not written: {exc}", file=sys.stderr, flush=True)
     if failure:
         sys.exit(failure)
 

@@ -96,6 +96,8 @@ naptan-seed:  ## Refresh station coordinates from NaPTAN into transform/seeds (r
 	uv run python scripts/naptan_seed.py
 
 serve:  ## Start the public API (read-only) on the VM: http://localhost:8090/api/docs via make tunnel
+	@# Created by us, not by Docker (which would make it root's): the minute job writes here.
+	mkdir -p data/status
 	$(COMPOSE) --profile serve up -d --build --wait api
 
 verify-deploy:  ## On a VM: check the code in each running container matches this checkout

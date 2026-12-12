@@ -110,6 +110,20 @@ The story of one train on one day, built from facts above, never from a guess ab
 | **Dead-letter rate** | Messages in `dlq.*` ÷ all messages, by rejection reason |
 | **Duplicate rate** | Raw movement messages ÷ distinct event keys |
 
+### 8b. System status (`/api/status`, task 12c.4)
+
+Each layer is **ok** within its normal rhythm, **late** past it and **down** well past it. Ages from the minute job's file are increased by the file's own age, so a stopped monitor can only make a layer look older, never fresher. No file change for 3 minutes means the monitoring job itself is not reporting.
+
+| Layer | Age measured | ok up to | late up to | Why |
+|---|---|---|---|---|
+| Feed | Now − newest message in `raw.trust.movement` (Kafka) | 2 min | 10 min | 2 min is the feed-stale alarm (ADR-014) |
+| Bronze | Now − last Iceberg commit | 5 min | 15 min | streams with a 1-minute trigger |
+| Silver | Now − last Iceberg commit | 5 min | 15 min | streams with a 1-minute trigger |
+| Gold | Now − last commit of `gold.punctuality_hourly` | 30 min | 90 min | built every 15 min (~5 min each); no builds 03:00–03:59 UTC (ADR-018) |
+| End to end | Now − newest `received_at` included in gold | 30 min | 90 min | what a reader of the app actually sees |
+
+The headline is **down** if anything is down: the monitor, the lake, a firing alarm, an unhealthy container. It is **late** for a late layer, a failed quality check, a failed latest job run or a disk at 85 % or more. Each problem is listed. The 24-hour charts plot the worst minute of every 5 minutes.
+
 ## 9. Locations and cities
 
 - Metrics are computed per location (STANOX). Each STANOX maps to exactly one CORPUS row (rule fixed on Day 6; findings F3).
@@ -149,3 +163,4 @@ immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 - 2026-12-11: `gold.incident_events` (§6b): every event of every cluster and where each train carried its delay. The clustering moved into `int_cluster_events`, shared with `gold.reactionary_delay`; that table is unchanged (golden day 2026-11-18: 9,937 clusters, 0 rows different).
 - 2026-12-11: §6c, one journey and its delay story (`/api/journeys`), on the same rules as §3 and the incidents of §6b.
 - 2026-12-11: §5b, rankings with periods, minimum volume and rank movement.
+- 2026-12-12: §8b, system status thresholds per layer.

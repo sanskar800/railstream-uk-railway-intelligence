@@ -316,6 +316,9 @@ services:
       EXPLORER_PASSWORD: ${EXPLORER_PASSWORD:-}
       EXPLORER_DUCKDB_MEMORY: 256MB   # its own locked DuckDB, opened on first use
       EXPLORER_DUCKDB_THREADS: "2"
+      API_STATUS_DIR: /status   # written every minute by ops/feed_age.py on the host (12c.4)
+    volumes:
+      - ../../data/status:/status:ro
     ports:
       - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
     depends_on:
