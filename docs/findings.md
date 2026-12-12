@@ -575,3 +575,15 @@ The incident replay endpoint first took 1.7-14 s cold. Profiling inside the API 
 - **Lesson:** time each layer before optimising: the query was not the problem; the payload was.
 - Readings worth a second look before quoting: station punctuality covers trains ending their journey there (Stourbridge Town's shuttle is 100 %), and the 11 Dec capture gap (F41) lowers that day's volumes.
 - Evidence: in-container profile and curl timings, 2026-12-11 15:40–16:00 UTC.
+
+## F46. Data Explorer: the SQL sandbox holds, and the catalog shows what the rolling rebuild costs (2026-12-12)
+
+The Explorer (task 12c.3, ADR-019) runs browser SQL in a second, locked DuckDB in the API container. It was checked end to end on the VM through the real sign-in:
+
+- **Refused:** `read_csv('/etc/passwd')`, `read_text('/proc/self/environ')`, `glob('/app/**')`, Lakekeeper's management API, an outside URL (all "file system operations are disabled"); `COPY`, `ATTACH`, `SET`, `INSTALL`, `DELETE`, `CREATE` and a second statement after `;` (refused by statement type before running). `getenv()` does not exist outside the CLI; `duckdb_secrets()` shows the secret as `redacted`.
+- **Limits:** a cross join was stopped at 30.6 s (408). A second query during it got 429 after 2 s. `SELECT *` over all of silver (26.7 M rows) returned its first 1,000 rows in 2.2 s, streamed. Cached product pages still answered in ~15 ms during the heavy query.
+- **Session:** wrong password 401, cookie `HttpOnly; SameSite=strict; Path=/api/explorer; Max-Age=43200`, logout ends it.
+- **Speed:** slower than the product's pages (no result cache; the VM's 2 OCPUs were under ~90 % CPU pressure during a gold build). Catalog 2.8 s cold, then 43 ms. Example queries 0.7–11 s. A table preview took 6 s from the browser, but 14–22 s on a fresh sandbox during a gold build. One DuckDB thread made cold reads about twice as slow as two (DuckDB overlaps S3 requests across threads), so the sandbox uses two.
+- **What the catalog shows:** `gold.incident_events` had 243 snapshots, 74 delete files and 2.76 M deleted positions for 3.37 M live rows at 22:23 UTC. Every 15 minutes the rolling rebuild (ADR-018) commits a `delete` of the 3-day window (~43 k positions) and an `append` of its replacement. The nightly compaction folds these in. Silver: 26.7 M rows in 1,484 data files and 1,079 delete files; its metadata is ~3 MB, with 1,857 snapshots.
+- **Leftovers:** the catalog still holds namespaces from integration-test runs (`silver_it_55818841`, `silver_it_76597a85`, `silver_state_1679e585`). The Explorer lists only the five real layers; the leftovers could be dropped.
+- Evidence: e2e script output and screenshots, 2026-12-12 22:20–22:40 UTC.

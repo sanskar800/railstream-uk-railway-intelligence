@@ -259,7 +259,8 @@ function TablePanel({ id, onQuery, guard }: { id: string; onQuery: (sqlName: str
   const facts: [string, string][] = [
     ["Rows", detail.records === null ? "–" : num(detail.records)],
     ["Data files", detail.data_files === null ? "–" : num(detail.data_files)],
-    ["Size", bytes(detail.size_bytes)],
+    // DuckDB-written snapshots (gold) do not record file sizes: shown only when known.
+    ...(detail.size_bytes === null ? [] : [["Size", bytes(detail.size_bytes)] as [string, string]]),
     ["Delete files", detail.delete_files === null ? "–" : num(detail.delete_files)],
     ["Deleted positions", detail.position_deletes === null ? "–" : num(detail.position_deletes)],
     ["Snapshots", num(detail.snapshot_count)],
