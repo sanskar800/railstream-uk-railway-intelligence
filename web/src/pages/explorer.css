@@ -1,0 +1,83 @@
+/* Data Explorer (12c.3). */
+.explorer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.explorer-head p { max-width: 760px; margin-top: 8px; }
+.small { font-size: 13px; }
+.explorer-page .segmented.light { align-self: flex-start; }
+.segmented button:disabled { opacity: 0.45; cursor: default; }
+
+.run-button { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--ink); color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+.run-button:disabled { opacity: 0.5; cursor: default; }
+.run-button kbd { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
+.ghost-button { min-height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-2); font-weight: 600; font-size: 14px; cursor: pointer; }
+.ghost-button:disabled { opacity: 0.5; cursor: default; }
+
+.sign-in { max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+.sign-in label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.sign-in input { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hairline); font: inherit; font-size: 15px; }
+.sign-in .run-button { align-self: flex-start; }
+
+.explorer-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; align-items: start; }
+.explorer-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.catalog-tree { position: sticky; top: 16px; padding: 18px 16px; max-height: calc(100vh - 32px); overflow: auto; }
+.catalog-tree section { margin-top: 16px; }
+.catalog-tree h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.catalog-tree h3 .muted { font-weight: 600; }
+.catalog-tree p.small { font-size: 12px; margin: 2px 0 6px; }
+.catalog-tree ul { list-style: none; margin: 0; padding: 0; }
+.catalog-tree li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; font-family: var(--mono); font-size: 13px; color: var(--ink-2); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalog-tree li button:hover { background: var(--surface-soft); }
+.catalog-tree li button.on { background: var(--ink); color: #fff; }
+
+.query-card { display: flex; flex-direction: column; gap: 14px; }
+.examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.examples button { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--surface-soft); color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.examples button:hover { border-color: var(--ink-2); }
+.query-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.sql-editor { border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; min-height: 180px; }
+.sql-editor .cm-editor { min-height: 180px; max-height: 420px; font-size: 14px; }
+.sql-editor .cm-editor.cm-focused { outline: 2px solid var(--on-time-bar); outline-offset: -1px; }
+.sql-editor .cm-scroller { font-family: var(--mono); }
+.sql-editor .cm-gutters { background: var(--surface-soft); border-right: 1px solid var(--hairline-soft); color: var(--muted-2); }
+
+.grid-scroll { overflow: auto; border: 1px solid var(--hairline-soft); border-radius: 10px; }
+.grid-scroll.results { max-height: 560px; }
+.result-table { border-collapse: collapse; font-size: 13px; width: max-content; min-width: 100%; }
+.result-table th { position: sticky; top: 0; background: var(--surface-soft); text-align: left; font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+.result-table td { padding: 5px 10px; border-bottom: 1px solid var(--hairline-soft); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12.5px; }
+.result-table .num { text-align: right; }
+.result-table td.null { color: var(--muted-2); font-style: italic; }
+.result-table tr.current td { background: #eef4ff; }
+.col-type { display: block; font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--muted-2); }
+
+.table-head { display: flex; flex-direction: column; gap: 14px; }
+.table-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.table-title h2 { font-size: 20px; }
+.table-title p { margin-top: 4px; word-break: break-all; }
+.table-facts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.table-facts div { background: var(--surface-soft); border-radius: 10px; padding: 10px 12px; }
+.table-facts dt { font-size: 12px; color: var(--muted-2); }
+.table-facts dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; }
+
+.table-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.table-grid .card, .explorer-main > .card { display: flex; flex-direction: column; gap: 10px; }
+.schema-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.schema-table th { text-align: left; font-size: 12px; color: var(--muted-2); font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--hairline); }
+.schema-table td { padding: 4px 8px; border-bottom: 1px solid var(--hairline-soft); }
+.small-head { font-size: 13px; font-weight: 600; margin-top: 6px; }
+.properties { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.properties dt { font-size: 12px; color: var(--muted-2); }
+.properties dd { margin: 0; font-size: 12.5px; word-break: break-all; }
+
+.op { font-family: var(--mono); font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--hairline-soft); }
+.op-append { background: #e6f0ff; color: var(--on-time); }
+.op-overwrite, .op-replace { background: #fff4e0; color: #9a5b00; }
+.op-delete { background: #fdecea; color: var(--delay-strong); }
+
+@media (max-width: 1000px) {
+  .explorer-layout { grid-template-columns: minmax(0, 1fr); }
+  .catalog-tree { position: static; max-height: none; }
+  .table-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .table-grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -232,6 +232,56 @@ export interface Station {
   incidents: Incident[];
 }
 
+// --- Data Explorer (serve/explorer.py, ADR-019) ---
+
+export interface ExplorerSession { enabled: boolean; signed_in: boolean }
+export interface CatalogTable { name: string; columns: string[] }
+export interface CatalogNamespace { namespace: string; tables: CatalogTable[] }
+
+export interface TableSnapshot {
+  snapshot_id: string;
+  committed_at: string;
+  operation: string | null;
+  added_records: number | null;
+  deleted_records: number | null;
+  added_files: number | null;
+  added_position_deletes: number | null;
+  total_records: number | null;
+  total_data_files: number | null;
+}
+
+export interface TableDetail {
+  namespace: string;
+  table: string;
+  sql_name: string;
+  location: string;
+  format_version: number;
+  last_updated: string | null;
+  current_snapshot_id: string | null;
+  records: number | null;
+  data_files: number | null;
+  delete_files: number | null;
+  position_deletes: number | null;
+  size_bytes: number | null;
+  columns: { id: number; name: string; type: string; required: boolean; doc: string | null }[];
+  partitioning: { name: string; source: string | null; transform: string }[];
+  sort_order: { source: string | null; direction: string | null; transform: string | null }[];
+  properties: Record<string, string>;
+  snapshot_count: number;
+  snapshots: TableSnapshot[];
+}
+
+export type Cell = string | number | boolean | null | Cell[] | { [key: string]: Cell };
+
+export interface QueryResult {
+  columns: { name: string; type: string }[];
+  rows: Cell[][];
+  truncated: boolean;
+  elapsed_ms: number;
+  row_cap?: number;
+  sql?: string;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -251,6 +301,38 @@ async function get<T>(path: string, params: Record<string, string | number | und
   }
   return (await response.json()) as T;
 }
+
+async function send(path: string, body: unknown, accept = "application/json"): Promise<Response> {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: accept },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    const message = (detail as { detail?: unknown }).detail;
+    throw new ApiError(response.status, typeof message === "string" ? message : response.statusText);
+  }
+  return response;
+}
+
+export const explorer = {
+  session: () => get<ExplorerSession>("/explorer/session"),
+  login: (password: string) => send("/explorer/login", { password }).then(() => undefined),
+  logout: () => send("/explorer/logout", {}).then(() => undefined),
+  catalog: () => get<CatalogNamespace[]>("/explorer/catalog"),
+  table: (namespace: string, table: string) =>
+    get<TableDetail>(`/explorer/tables/${encodeURIComponent(namespace)}/${encodeURIComponent(table)}`),
+  preview: (namespace: string, table: string) =>
+    get<QueryResult>(`/explorer/tables/${encodeURIComponent(namespace)}/${encodeURIComponent(table)}/preview`),
+  query: (sql: string) => send("/explorer/query", { sql }).then((r) => r.json() as Promise<QueryResult>),
+  csv: (sql: string) =>
+    send("/explorer/query.csv", { sql }, "text/csv").then(async (r) => ({
+      blob: await r.blob(),
+      filename: /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "railstream-query.csv",
+      truncated: r.headers.get("X-Truncated") === "1",
+    })),
+};
 
 export const api = {
   days: () => get<Days>("/days"),
