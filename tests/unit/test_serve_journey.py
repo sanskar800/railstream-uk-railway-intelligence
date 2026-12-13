@@ -164,7 +164,7 @@ def test_the_nightly_copy_answers_exactly_as_iceberg(tmp_path):
         now=datetime(2026, 11, 21, 5, 0, tzinfo=UTC),
     )
     assert result["rows"] == len(REPORTS)
-    assert result["covered"] == ["2026-11-06T00:00:00+00:00", "2026-11-21T00:00:00+00:00"]
+    assert result["covered"] == ["2026-11-06T00:00:00+00:00", "2026-11-21T04:45:00+00:00"]
 
     def client(lake):
         return TestClient(create_app(lake=lake, cache_ttl_s=60, warm=False))

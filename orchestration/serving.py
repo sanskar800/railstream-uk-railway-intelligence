@@ -220,17 +220,19 @@ JOURNEY_COLUMNS = (
 )  # fmt: skip
 
 
+SILVER_LAG = timedelta(minutes=15)  # silver ran 69 s behind the feed (F47); keep a wide margin
+
+
 def journey_range(now: datetime, days: int = JOURNEY_DAYS) -> tuple[datetime, datetime]:
-    """UTC bounds of the copy: from the start of the UK day `days + 1` ago to the start of
-    today. A train's reports run to noon the next day (serve/journey.py, day_window), so the
-    last complete day in it is the day before yesterday; yesterday and today read Iceberg."""
+    """UTC bounds of the copy: from the start of the UK day `days + 1` ago up to 15 minutes
+    before now. A day's trains report until noon the next day (serve/journey.py, day_window),
+    and the API reads a day from the copy only if its whole window is inside: after the nightly
+    build that is up to the day before yesterday, after the 12:45 UTC build up to yesterday."""
     london = ZoneInfo("Europe/London")
     today = now.astimezone(london).date()
-
-    def midnight(d: date) -> datetime:
-        return datetime.combine(d, datetime.min.time(), london).astimezone(ZoneInfo("UTC"))
-
-    return midnight(today - timedelta(days=days + 1)), midnight(today)
+    first = datetime.combine(today - timedelta(days=days + 1), datetime.min.time(), london)
+    end = (now - SILVER_LAG).astimezone(ZoneInfo("UTC")).replace(second=0, microsecond=0)
+    return first.astimezone(ZoneInfo("UTC")), end
 
 
 def publish_journeys(
