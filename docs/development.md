@@ -337,7 +337,14 @@ The images copy their code at build time; only `orchestration/dags/` and `transf
 
 `serve/` is a read-only FastAPI service over the lakehouse (DuckDB + the REST catalog), in the `serve` Compose profile on the processing VM:
 
-- `make serve` builds and starts it; `make tunnel` forwards it to http://localhost:8090 (OpenAPI docs at `/api/docs`). It listens on 127.0.0.1 only until public hosting is set up.
+- `make serve` builds and starts it; `make tunnel` forwards it to http://localhost:8090 (OpenAPI docs at `/api/docs`). It listens on 127.0.0.1 only; the public reaches it through Caddy.
+- Public site (ADR-021): `make public` on the VM starts the API and Caddy, which serves `https://$PUBLIC_HOST` with automatic Let's Encrypt certificates.
+  - Set `PUBLIC_HOST=railstream-gb.duckdns.org` in the VM's `.env` first.
+  - DNS: the DuckDNS record must point at the VM's public IP. It is set by hand on duckdns.org, because the IP is fixed for the instance's life.
+  - Oracle security list: ingress TCP 80 and 443 from 0.0.0.0/0, nothing else.
+  - Check: `curl -sI https://railstream-gb.duckdns.org/api/health`.
+  - Rate limit: 120-request burst, then 2 a second per client (`API_RATE_BURST`, `API_RATE_PER_S`), with 429 and `Retry-After` over it.
+  - Caddy keeps no access log. Certificates are in the `caddy-data` volume: never delete it casually, because Let's Encrypt limits re-issuing.
 - Storage access uses the SeaweedFS identity `viewer` (read and list on the warehouse bucket, nothing else): `VIEWER_S3_ACCESS_KEY` / `VIEWER_S3_SECRET_KEY` in `.env` (the VM's secret was generated with `openssl rand -hex 32`). Adding an identity needs a SeaweedFS restart (a few seconds; the streams retry).
 - `/api/health` checks the process only; `/api/ready` reads gold's freshness. Responses are cached for `API_CACHE_TTL_S` (300 s); DuckDB is capped at `API_DUCKDB_MEMORY` (512 MB), the container at 1 GB.
 - The image installs DuckDB's extensions at build time (iceberg also needs avro) and runs as a non-root user; `make verify-deploy` covers it.

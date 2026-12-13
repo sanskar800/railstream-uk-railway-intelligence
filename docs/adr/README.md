@@ -26,6 +26,7 @@ An ADR records **one** significant decision: the context, the options considered
 | [018](018-rolling-gold-rebuild-window.md) | Gold rebuilds a rolling 3-day window and is compacted nightly (DuckDB's DELETE leaves data files behind) | Accepted (2026-11-24) |
 | [019](019-data-explorer-sandbox-and-login.md) | The Data Explorer runs user SQL in a separate, locked DuckDB behind a password login | Accepted (2026-12-12) |
 | [020](020-gold-serving-copy-and-lighter-builds.md) | The API reads a local serving copy of gold; light builds every 15 min, full ones every 3 h | Accepted (2026-12-13) |
+| [021](021-public-hosting-caddy-duckdns.md) | Public hosting through Caddy (automatic HTTPS) at a free DuckDNS name; per-client rate limit in the API | Accepted (2026-12-13) |
 
 Smaller decisions and accepted deviations from the spec are listed in [architecture.md §6](../architecture.md#6-deviations-from-the-original-specification); what the build revealed is in [findings.md](../findings.md).
 
