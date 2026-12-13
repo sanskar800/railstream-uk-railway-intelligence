@@ -18,24 +18,26 @@ PERIODS = (1, 7, 14)  # two periods always fit inside the 28-day trend
 # handful of trains decides the percentage (a station with 3 arrivals would rank first or last).
 MIN_ARRIVALS_PER_DAY = {"operators": 50, "stations": 10}
 
+# Sums cast to BIGINT: DuckDB sums integers as HUGEINT/DECIMAL(38,0), which reach Python as
+# Decimal objects, about 40 % slower to fetch for 80,000 rows (F48).
 SQL = {
     "operators": f"""
         SELECT toc_id AS key, any_value(operator_name) AS name, any_value(service_group) AS grp,
-               NULL AS crs, local_date, sum(arrivals) AS arrivals,
-               sum(on_time_arrivals) AS on_time, sum(sum_delay_min) AS delay
+               NULL AS crs, local_date, sum(arrivals)::BIGINT AS arrivals,
+               sum(on_time_arrivals)::BIGINT AS on_time, sum(sum_delay_min)::BIGINT AS delay
         FROM {PUNCTUALITY} WHERE local_date BETWEEN ? AND ?
         GROUP BY toc_id, local_date""",
     "stations": f"""
         SELECT destination_stanox AS key, any_value(destination_name) AS name, NULL AS grp,
-               any_value(destination_crs) AS crs, local_date, sum(arrivals) AS arrivals,
-               sum(on_time_arrivals) AS on_time, sum(sum_delay_min) AS delay
+               any_value(destination_crs) AS crs, local_date, sum(arrivals)::BIGINT AS arrivals,
+               sum(on_time_arrivals)::BIGINT AS on_time, sum(sum_delay_min)::BIGINT AS delay
         FROM {PUNCTUALITY} WHERE local_date BETWEEN ? AND ?
         GROUP BY destination_stanox, local_date""",
     "delay": f"""
         SELECT loc_stanox AS key, any_value(location_name) AS name, NULL AS grp,
-               any_value(crs) AS crs, local_date, sum(delay_gained_min) AS delay,
-               sum(passenger_delay_gained_min) AS passenger_delay,
-               sum(coalesce(origin_delay_min, 0)) AS late_start
+               any_value(crs) AS crs, local_date, sum(delay_gained_min)::BIGINT AS delay,
+               sum(passenger_delay_gained_min)::BIGINT AS passenger_delay,
+               sum(coalesce(origin_delay_min, 0))::BIGINT AS late_start
         FROM {HOTSPOTS} WHERE local_date BETWEEN ? AND ?
         GROUP BY loc_stanox, local_date""",
 }

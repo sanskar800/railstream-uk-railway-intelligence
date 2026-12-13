@@ -28,6 +28,11 @@ from serve import gold, journey, rankings, status
 from serve.cache import TTLCache
 
 log = logging.getLogger("railstream.api")
+if not logging.getLogger("railstream").handlers:  # uvicorn configures only its own loggers
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    logging.getLogger("railstream").addHandler(_handler)
+    logging.getLogger("railstream").setLevel(logging.INFO)
 # Gold rebuilds the last 3 UK days every 15 minutes (ADR-018); older days no longer change.
 REBUILD_WINDOW_DAYS = 3
 FINAL_DAY_TTL_S = 6 * 3600
