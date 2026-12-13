@@ -20,12 +20,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from serve import explorer as data_explorer
 from serve import gold, journey, rankings, status
 from serve.cache import TTLCache
+from serve.ratelimit import RateLimiter
 
 log = logging.getLogger("railstream.api")
 if not logging.getLogger("railstream").handlers:  # uvicorn configures only its own loggers
@@ -58,6 +59,7 @@ def create_app(
     web_dir: str | None = None,
     warm: bool | None = None,
     explorer: tuple | None = None,
+    limiter: RateLimiter | None = None,
 ) -> FastAPI:
     """`lake` and `explorer` (Login, Catalog, sandbox factory) are injected in tests; in
     production they are created from the environment."""
@@ -94,6 +96,26 @@ def create_app(
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=1024)  # JSON and the app shrink 3-4x
+
+    limiter = limiter or RateLimiter(
+        burst=float(os.environ.get("API_RATE_BURST", "120")),
+        per_s=float(os.environ.get("API_RATE_PER_S", "2")),
+    )
+
+    @app.middleware("http")
+    async def rate_limit(request, call_next):
+        """Per client address (ratelimit.py); health checks are exempt."""
+        path = request.url.path
+        if path.startswith("/api/") and path != "/api/health":
+            client = request.client.host if request.client else "unknown"
+            wait = limiter.take(client)
+            if wait:
+                return JSONResponse(
+                    {"detail": "Too many requests; please slow down."},
+                    status_code=429,
+                    headers={"Retry-After": RateLimiter.retry_after(wait)},
+                )
+        return await call_next(request)
 
     @app.middleware("http")
     async def cache_headers(request, call_next):

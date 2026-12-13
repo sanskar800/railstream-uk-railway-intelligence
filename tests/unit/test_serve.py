@@ -124,3 +124,33 @@ def test_responses_are_compressed_and_assets_cached_for_a_year(tmp_path):
         assert js.headers["content-encoding"] == "gzip"
         assert "immutable" in js.headers["cache-control"]
         assert "no-cache" in c.get("/").headers["cache-control"]  # new builds show at once
+
+
+def test_rate_limit_per_client_with_retry_after():
+    from serve.ratelimit import RateLimiter
+
+    now = [0.0]
+    limiter = RateLimiter(burst=3, per_s=1, clock=lambda: now[0])
+    assert [limiter.take("a") for _ in range(3)] == [0, 0, 0]
+    assert limiter.take("a") == 1.0  # empty: one token a second
+    assert limiter.take("b") == 0  # another client is unaffected
+    now[0] = 1.0
+    assert limiter.take("a") == 0
+    assert RateLimiter.retry_after(0.2) == "1"
+
+
+def test_api_answers_429_when_a_client_floods_it():
+    from serve.ratelimit import RateLimiter
+
+    class Lake:
+        def query(self, sql, params=None):
+            return [{"gold_latest_received_at": None, "gold_latest_day": None}]
+
+    limiter = RateLimiter(burst=2, per_s=0.001)
+    client = TestClient(
+        create_app(lake=Lake(), web_dir="/nonexistent", warm=False, limiter=limiter)
+    )
+    assert [client.get("/api/ready").status_code for _ in range(2)] == [200, 200]
+    flooded = client.get("/api/ready")
+    assert flooded.status_code == 429 and int(flooded.headers["Retry-After"]) >= 1
+    assert client.get("/api/health").status_code == 200  # exempt: container health checks

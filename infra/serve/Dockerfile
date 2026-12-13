@@ -33,4 +33,7 @@ ENV API_WEB_DIR=/app/web
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin api
 USER 10001
 EXPOSE 8090
-CMD ["uvicorn", "serve.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "1"]
+# Behind Caddy: take the client address and scheme from X-Forwarded-For/-Proto. Port 8090 is
+# published on 127.0.0.1 only, so only Caddy (and an SSH tunnel) can set these headers.
+CMD ["uvicorn", "serve.app:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "1", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]
