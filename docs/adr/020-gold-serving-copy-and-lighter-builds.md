@@ -45,3 +45,15 @@ The database is not in the wrong place: storage, catalog and API are on the same
 - The volume holds 3 copies of gold. Disk is watched by the status page and the OCI alarm.
 - Order of deployment: `make airflow` first (it creates the volume and the DAG imports the new module), then `make serve`.
 - This decision is wrong if the publish takes most of a build slot, or if the copy differs from Iceberg. The publish checks the row counts of every refreshed date and fails the task if they differ.
+
+## Update 2026-12-13: a journey copy of recent silver, and rankings in SQL
+
+- **Journeys read silver, not gold.** A past day's search took 0.55–2.1 s and a journey 0.8–1.2 s, reading 422,518 unsorted rows of that day from Iceberg. Yesterday took 6.1 s at a busy time.
+- **The journey copy.** `orchestration/serving.py --journeys` copies the last 14 complete UK days of silver into `journeys-<time>.duckdb`, behind the pointer `JOURNEYS`.
+  - It keeps only the 16 columns the journey pages use, plus `headcode`, sorted by headcode and train. A lookup filters on `headcode`, so it skips almost every row group.
+  - It runs nightly, right after silver's compaction (a task in `iceberg_maintenance`), and again at 12:45 UTC (DAG `journeys_copy`). After noon a day's trains have stopped reporting, so the midday copy can also serve yesterday.
+  - Each run is a full rebuild in one DuckDB transaction, so the copy and the row-count check read the same Iceberg snapshot. The last 2 files are kept.
+- **The API chooses per day** (`Lake.silver_for`). A day whose report window (00:00 to noon the next day, UK time) lies inside the copy's range reads the view `journeys.recent`; any other day reads `journeys.live` over Iceberg. Both views have a `headcode` column, so one SQL text serves both.
+- **Rankings aggregate in DuckDB:** one row per key with the period totals and the trend as lists, instead of 80,000 daily rows. Names come from the latest day, so ties rank the same every time.
+- Results are in findings F50.
+

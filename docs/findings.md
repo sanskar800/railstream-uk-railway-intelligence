@@ -645,3 +645,17 @@ ADR-020 moved the API's gold reads from Iceberg to a local DuckDB copy written a
 - **Rate limit:** 200 parallel requests from one client gave 40 × 200 and 160 × 429 (`Retry-After: 1`). Health checks are exempt.
 - **One fix after launch:** `HEAD /` returned 405, because the app route was GET-only. Uptime checkers use HEAD, so the route now answers both.
 
+## F50. Journeys and rankings: sorted copies beat clever SQL on a busy 2-CPU VM (2026-12-13)
+
+- **Journeys** (copy of silver, ADR-020 update). Times through the public site, including about 0.12 s of network:
+  - Search for a past day went from 0.55–2.1 s to 0.14–0.27 s. Loading the journey went from 0.8–1.2 s to 0.16–0.32 s.
+  - Yesterday went from 6.1 s (Iceberg, busy VM) to 0.17–0.27 s once the copy covered it.
+  - Today still reads Iceberg: an un-warmed search took 1.5 s.
+- **What the copy costs:** 10.56 M rows (15 Nov–13 Dec) in 699 MB. A build took 90 s on a quiet VM and 208 s at a busy time.
+- **Late data is real, even 15 minutes back.** The first build's check failed by exactly 1 row: a report for the copied range arrived between the copy and the count. Inside one DuckDB transaction the Iceberg snapshot stays fixed: the same count was read twice, 75 s apart, while silver committed. Copy and check now share one transaction.
+- **Rankings:**
+  - The past-day delay ranking went from 1.4 s (after the BIGINT cast of F48) to 1.0 s, consistently over 8 days. It now returns 5,138 rows (one per place) instead of 80,942.
+  - Most of the time is the grouping of 424,000 hourly rows into place-days. A pre-aggregated daily table would bring it to 0.4 s; that was not built, because past days are cached for 6 h and the live day is warmed.
+  - Comparing old and new on real data found one real difference. A place's name was picked arbitrarily when it changed over time (`THORNTON` against `GLENROTHES WITH THORNTON`), which moved a few tied ranks by one. It now takes the latest day's name.
+- Evidence: comparison and timing output from the VM, 2026-12-13 16:00–16:35 UTC.
+
