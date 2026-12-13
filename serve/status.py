@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 OPS = "lake.ops"
-GOLD = "lake.gold.punctuality_hourly"
+GOLD = "gold.punctuality_hourly"
 MONITOR_LATE_S = 180  # the job runs every minute; 3 minutes without a new file = not reporting
 HISTORY_BUCKET_S = 300  # 24 h of minutes sent as 5-minute maxima: 288 points, the worst kept
 QUALITY_RUNS = 14

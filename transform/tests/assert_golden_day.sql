@@ -1,3 +1,4 @@
+{{ config(tags=['heavy']) }}  -- full builds only (every 3 h, ADR-020)
 -- Golden replay (task 11.4): gold for one fixed, final day must equal committed values.
 -- 2026-11-18 was recomputed independently in Spark and matched (findings F34). Its silver is
 -- final and its gold changes only when a backfill rewrites it, so any difference here means a

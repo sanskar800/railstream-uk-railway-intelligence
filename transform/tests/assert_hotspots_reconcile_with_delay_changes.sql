@@ -1,3 +1,4 @@
+{{ config(tags=['heavy']) }}  -- full builds only (every 3 h, ADR-020)
 -- Total delay gained in gold.delay_hotspots equals the total in the shared per-report model:
 -- no gain is lost or double-counted by the hourly aggregation. Compared inside the rebuild
 -- window this build wrote (ADR-018); returns a row when they differ.

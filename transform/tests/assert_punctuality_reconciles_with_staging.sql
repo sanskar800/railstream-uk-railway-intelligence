@@ -1,3 +1,4 @@
+{{ config(tags=['heavy']) }}  -- full builds only (every 3 h, ADR-020)
 -- Every qualifying destination arrival in staging is counted exactly once in gold
 -- (docs/metrics.md §2, §4), inside the rebuild window this build wrote (ADR-018). Returns a
 -- row when the totals differ.

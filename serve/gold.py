@@ -9,11 +9,11 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-PUNCTUALITY = "lake.gold.punctuality_hourly"
-HOTSPOTS = "lake.gold.delay_hotspots"
-REACTIONARY = "lake.gold.reactionary_delay"
-EVENTS = "lake.gold.incident_events"
-LOCATIONS = "lake.gold.locations"
+PUNCTUALITY = "gold.punctuality_hourly"
+HOTSPOTS = "gold.delay_hotspots"
+REACTIONARY = "gold.reactionary_delay"
+EVENTS = "gold.incident_events"
+LOCATIONS = "gold.locations"
 LONDON = ZoneInfo("Europe/London")
 
 

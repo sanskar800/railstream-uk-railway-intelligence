@@ -18,7 +18,8 @@ RUN curl -fsSL -o /tmp/constraints.txt \
 USER root
 RUN python -m venv /opt/dbt \
     && /opt/dbt/bin/pip install --no-cache-dir dbt-core==1.12.7 dbt-duckdb==1.11.1 duckdb==1.5.6 \
-    && chown -R airflow:root /opt/dbt
+    && chown -R airflow:root /opt/dbt \
+    && mkdir -p /opt/serving && chown airflow:root /opt/serving  # ADR-020: a new volume copies this owner
 USER airflow
 RUN /opt/dbt/bin/python -c "import duckdb; c = duckdb.connect(); c.sql('INSTALL iceberg; INSTALL httpfs; INSTALL icu')"
 

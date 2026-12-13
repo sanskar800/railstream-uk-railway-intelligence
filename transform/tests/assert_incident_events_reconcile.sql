@@ -1,3 +1,4 @@
+{{ config(tags=['heavy']) }}  -- full builds only (every 3 h, ADR-020)
 -- gold.incident_events (every event) adds up to gold.reactionary_delay (one row per cluster):
 -- same clusters, same primary train and delay, same reactionary trains and minutes. Both read
 -- int_cluster_events, so a mismatch means one of them drifted from the shared definition.

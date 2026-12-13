@@ -10,8 +10,10 @@ with the live pipeline.
 from __future__ import annotations
 
 import os
+import threading
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import duckdb
 
@@ -58,10 +60,113 @@ def open_lake(env: dict, memory_limit: str, threads: int) -> duckdb.DuckDBPyConn
     return db
 
 
+GOLD_TABLES = (
+    "punctuality_hourly",
+    "delay_hotspots",
+    "reactionary_delay",
+    "incident_events",
+    "locations",
+)
+DETACH_AFTER_S = 120  # an old serving file stays attached this long for queries still using it
+
+
+def link_gold(db: duckdb.DuckDBPyConnection, source: str) -> None:
+    """Point the views `gold.<table>` at `source` (`lake.gold` = Iceberg, or `serving_N.gold`
+    = a serving file), in one transaction: a query sees the old source or the new one."""
+    catalog, schema = source.split(".")
+    kind = db.execute(
+        "SELECT type FROM duckdb_databases() WHERE database_name = ?", [catalog]
+    ).fetchone()
+    if kind and kind[0] == "iceberg":  # Iceberg tables are only listed on demand: link all
+        present = set(GOLD_TABLES)
+    else:
+        present = {
+            r[0]
+            for r in db.execute(
+                "SELECT table_name FROM duckdb_tables() "
+                "WHERE database_name = ? AND schema_name = ?",
+                [catalog, schema],
+            ).fetchall()
+        }
+    db.execute("CREATE SCHEMA IF NOT EXISTS memory.gold")
+    db.execute("BEGIN")
+    try:
+        for table in GOLD_TABLES:
+            if table in present:
+                db.execute(
+                    f"CREATE OR REPLACE VIEW memory.gold.{table} AS SELECT * FROM {source}.{table}"
+                )
+        db.execute("COMMIT")
+    except duckdb.Error:
+        db.execute("ROLLBACK")
+        raise
+
+
+def serving_file(directory: str | None) -> str | None:
+    """The serving copy named by `CURRENT` (orchestration/serving.py), if it exists."""
+    if not directory:
+        return None
+    try:
+        name = (Path(directory) / "CURRENT").read_text().strip()
+    except OSError:
+        return None
+    path = Path(directory) / name
+    return str(path) if name and path.is_file() else None
+
+
 class Lake:
-    def __init__(self, env: dict | None = None) -> None:
+    def __init__(
+        self, env: dict | None = None, db: duckdb.DuckDBPyConnection | None = None
+    ) -> None:
+        """`db` (with a `lake` database attached) is injected in tests."""
         env = env if env is not None else dict(os.environ)
-        self.db = open_lake(env, env.get("API_DUCKDB_MEMORY", "512MB"), threads=2)
+        self.db = db or open_lake(env, env.get("API_DUCKDB_MEMORY", "512MB"), threads=2)
+        self.serving_dir = env.get("API_SERVING_DIR")
+        self.gold_source: str | None = None  # the serving file in use; None = Iceberg
+        self._alias: str | None = None
+        self._generation = 0
+        self._swap = threading.Lock()
+        link_gold(self.db, "lake.gold")
+        self.refresh_gold()
+
+    def refresh_gold(self) -> bool:
+        """Read gold from the newest serving file (ADR-020), or from Iceberg when there is none.
+        True if the source changed. The old file stays attached for queries still running."""
+        path = serving_file(self.serving_dir)
+        with self._swap:
+            if path == self.gold_source:
+                return False
+            old = self._alias
+            if path is None:
+                link_gold(self.db, "lake.gold")
+                self._alias = None
+            else:
+                self._generation += 1
+                alias = f"serving_{self._generation}"
+                self.db.execute(f"ATTACH {quote(path)} AS {alias} (READ_ONLY)")
+                try:
+                    link_gold(self.db, f"{alias}.gold")
+                except duckdb.Error:
+                    self.db.execute(f"DETACH {alias}")
+                    raise
+                self._alias = alias
+            self.gold_source = path
+        if old:
+            self._detach_later(old)
+        return True
+
+    def _detach_later(self, alias: str, tries: int = 3) -> None:
+        timer = threading.Timer(DETACH_AFTER_S, self._detach, [alias, tries])
+        timer.daemon = True
+        timer.start()
+
+    def _detach(self, alias: str, tries: int) -> None:
+        """Close an old serving file; a deleted file's disk space is freed only then."""
+        try:
+            self.db.execute(f"DETACH DATABASE IF EXISTS {alias}")
+        except duckdb.Error:  # still in use: try again later
+            if tries > 1:
+                self._detach_later(alias, tries - 1)
 
     def query(self, sql: str, params: list | None = None) -> list[dict]:
         cursor = self.db.cursor()

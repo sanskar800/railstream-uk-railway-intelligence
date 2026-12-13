@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from serve import journey
 from serve.app import create_app
-from serve.lake import Lake
+from serve.lake import Lake, link_gold
 
 SILVER_ROW = (
     "('{train}', '{ev}', '{pev}', '2026-11-18 {actual}:00+00', '2026-11-18 {planned}:00+00', "
@@ -78,6 +78,7 @@ def api():
     lake = Lake.__new__(Lake)
     lake.db = duckdb.connect()
     lake.db.execute(SETUP)
+    link_gold(lake.db, "lake.gold")
     with TestClient(create_app(lake=lake, cache_ttl_s=60)) as client:
         yield client
 

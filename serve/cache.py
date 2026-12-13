@@ -33,6 +33,14 @@ class TTLCache:
         with self._lock_for(key):
             return self._store(key, compute())
 
+    def drop(self, matches: Callable[[tuple], bool]) -> int:
+        """Forget the entries whose key matches (new data arrived); returns how many."""
+        with self._guard:
+            gone = [k for k in self._entries if matches(k)]
+            for key in gone:
+                del self._entries[key]
+        return len(gone)
+
     def _lock_for(self, key: tuple) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(key, threading.Lock())

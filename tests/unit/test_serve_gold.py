@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from serve.app import create_app
 from serve.gold import headcode
-from serve.lake import Lake
+from serve.lake import Lake, link_gold
 
 SETUP = """
 SET GLOBAL TimeZone = 'UTC';
@@ -75,6 +75,7 @@ def api():
     lake = Lake.__new__(Lake)  # the real query method, on a local database
     lake.db = duckdb.connect()
     lake.db.execute(SETUP)
+    link_gold(lake.db, "lake.gold")
     with TestClient(create_app(lake=lake, cache_ttl_s=60)) as client:
         yield client
 

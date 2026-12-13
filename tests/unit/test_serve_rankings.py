@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from serve.app import create_app
-from serve.lake import Lake
+from serve.lake import Lake, link_gold
 
 DAYS = [date(2026, 11, 5) + timedelta(days=i) for i in range(14)]  # 5-18 Nov
 SECOND_WEEK = DAYS[7:]
@@ -51,6 +51,7 @@ def api():
     lake = Lake.__new__(Lake)
     lake.db = duckdb.connect()
     lake.db.execute(setup_sql())
+    link_gold(lake.db, "lake.gold")
     with TestClient(create_app(lake=lake, cache_ttl_s=60)) as client:
         yield client
 

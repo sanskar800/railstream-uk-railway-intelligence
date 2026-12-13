@@ -4,7 +4,7 @@
 # .env is optional for the local stack: every variable it can set has a local default.
 COMPOSE = docker compose $(if $(wildcard .env),--env-file .env,) -f infra/compose/compose.yaml
 
-.PHONY: naptan-seed serve verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
+.PHONY: naptan-seed serving-full serve verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
 
 help:  ## List targets
 	@uv run python -c "import re; [print(f\"{m[0]:<12} {m[1]}\") for m in re.findall(r\"^([a-z-]+):.*## (.*)$$\", open(\"Makefile\").read(), re.M)]"
@@ -91,6 +91,10 @@ gold-backfill:  ## Rebuild gold history in 7-day chunks (on the VM): make gold-b
 	  $(MAKE) --no-print-directory dbt ARGS='run --vars {"rebuild_from":"'$$d'","rebuild_to":"'$$n'"}' || exit 1; \
 	  d=$$n; \
 	done
+	$(MAKE) --no-print-directory serving-full
+
+serving-full:  ## Rewrite the API's serving copy of gold whole (after a backfill; ADR-020)
+	$(COMPOSE) --profile airflow run --rm --no-deps airflow bash -c 'cd /opt/railstream && /opt/dbt/bin/python -m orchestration.serving --full'
 
 naptan-seed:  ## Refresh station coordinates from NaPTAN into transform/seeds (review the diff)
 	uv run python scripts/naptan_seed.py

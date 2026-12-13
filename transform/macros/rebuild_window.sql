@@ -5,13 +5,19 @@
   Airflow container after 19 days (findings F32).
 
   - Default: the last `rebuild_days` (3) local dates up to now, enough for late corrections.
+  - Frequent builds (ADR-020): --vars {"rebuild_recent_hours": 2} rebuilds only the dates touched
+    in the last 2 hours (today; also yesterday until 02:00). Full builds every 3 hours cover 3 days.
   - Backfill: --vars {"rebuild_from":"2026-11-05","rebuild_to":"2026-11-12"} rebuilds
     [from, to); `make gold-backfill FROM=...` walks history in 7-day chunks.
 #}
 {% macro rebuild_from() -%}
   {%- set explicit = var('rebuild_from', none) -%}
+  {%- set recent_hours = var('rebuild_recent_hours', none) -%}
   {%- if explicit -%}
     DATE '{{ explicit }}'
+  {%- elif recent_hours -%}
+    {%- set now = modules.datetime.datetime.now(modules.pytz.timezone('Europe/London')) -%}
+    DATE '{{ (now - modules.datetime.timedelta(hours=recent_hours)).date() }}'
   {%- else -%}
     {%- set today = modules.datetime.datetime.now(modules.pytz.timezone('Europe/London')).date() -%}
     DATE '{{ today - modules.datetime.timedelta(days=var('rebuild_days', 3) - 1) }}'

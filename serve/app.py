@@ -32,6 +32,11 @@ log = logging.getLogger("railstream.api")
 REBUILD_WINDOW_DAYS = 3
 FINAL_DAY_TTL_S = 6 * 3600
 WARM_EVERY_S = 240  # under the 300 s TTL, so the live day's common requests never go cold
+SERVING_CHECK_S = 10  # how often the API looks for a new serving copy of gold (ADR-020)
+# Cached answers that do not come from gold, kept when a new serving copy arrives: the Explorer
+# catalog, the daily checks, and journeys (mostly silver; their 5-minute TTL bounds the rest).
+NOT_FROM_GOLD = {"explorer", "journeys", "journey"}
+KEEP_STATUS = {("status", "quality"), ("status", "maintenance")}
 LOOKUP_TTL_S = 3600  # coordinates and operator names: small tables that rarely change
 STATUS_TTL_S = 15  # the status file changes every minute
 # Checks and maintenance change once a day; gold's newest event once per build (every 15 min).
@@ -57,7 +62,7 @@ def create_app(
     )
 
     warm = warm if warm is not None else os.environ.get("API_CACHE_WARM") == "1"
-    stop = threading.Event()
+    stop, wake = threading.Event(), threading.Event()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -67,8 +72,11 @@ def create_app(
             state["lake"] = Lake()
         if warm:
             threading.Thread(target=warm_loop, daemon=True, name="cache-warmer").start()
+        if getattr(state["lake"], "serving_dir", None):
+            threading.Thread(target=serving_loop, daemon=True, name="serving-watcher").start()
         yield
         stop.set()
+        wake.set()
 
     app = FastAPI(
         title="RailStream API",
@@ -104,7 +112,7 @@ def create_app(
         def freshness():
             rows = lake_query(
                 "SELECT max(latest_received_at) AS gold_latest_received_at, "
-                "max(local_date) AS gold_latest_day FROM lake.gold.punctuality_hourly"
+                "max(local_date) AS gold_latest_day FROM gold.punctuality_hourly"
             )
             return {"status": "ready", **rows[0]}
 
@@ -175,7 +183,23 @@ def create_app(
                     cache.refresh(("status", name), lambda r=read: r(state["lake"].query))
             except Exception:
                 log.exception("status warming failed")
-            stop.wait(WARM_EVERY_S)
+            wake.wait(WARM_EVERY_S)  # or sooner, when a new serving copy arrives
+            wake.clear()
+
+    def new_gold() -> None:
+        """A new serving copy is in use: forget answers computed from the old one, warm again."""
+        dropped = cache.drop(lambda k: k[0] not in NOT_FROM_GOLD and k not in KEEP_STATUS)
+        log.info("gold now from %s; %d cached answers dropped", state["lake"].gold_source, dropped)
+        wake.set()
+
+    def serving_loop() -> None:
+        while not stop.is_set():
+            try:
+                if state["lake"].refresh_gold():
+                    new_gold()
+            except Exception:  # keep serving the copy in use; try again shortly
+                log.exception("switching to the new serving copy failed")
+            stop.wait(SERVING_CHECK_S)
 
     Day = Query(None, description="UK local date (YYYY-MM-DD); default: the latest day in gold")
 

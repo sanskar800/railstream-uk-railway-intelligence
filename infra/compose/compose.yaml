@@ -204,6 +204,7 @@ services:
       - ../airflow:/railstream/infra/airflow:ro
       - ../../orchestration/dags:/opt/airflow/dags:ro
       - ../../transform:/opt/railstream/transform:ro
+      - gold-serving:/opt/serving   # the API's serving copy of gold, written after each build (ADR-020)
     depends_on:
       postgres: {condition: service_healthy}
       lakekeeper: {condition: service_healthy}
@@ -317,8 +318,10 @@ services:
       EXPLORER_DUCKDB_MEMORY: 256MB   # its own locked DuckDB, opened on first use
       EXPLORER_DUCKDB_THREADS: "2"
       API_STATUS_DIR: /status   # written every minute by ops/feed_age.py on the host (12c.4)
+      API_SERVING_DIR: /serving   # no CURRENT file there: gold is read from Iceberg (ADR-020)
     volumes:
       - ../../data/status:/status:ro
+      - gold-serving:/serving:ro
     ports:
       - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
     depends_on:
@@ -335,6 +338,7 @@ services:
     logging: *default-logging
 
 volumes:
+  gold-serving:   # created by the Airflow container first (make airflow before make serve)
   airflow-home:
   spark-checkpoints:
   redpanda-data:

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ops import status as job
 from serve import status
 from serve.app import create_app
+from serve.lake import link_gold
 
 NOW = datetime(2026, 12, 12, 22, 40, tzinfo=UTC)
 
@@ -195,6 +196,7 @@ def lake() -> duckdb.DuckDBPyConnection:
         ") t(table_name, started_at, duration_s, data_files_before, data_files_after, delete_files_before, "
         "delete_files_after, snapshots_before, snapshots_after, data_bytes_before, data_bytes_after)"
     )
+    link_gold(db, "lake.gold")
     return db
 
 
