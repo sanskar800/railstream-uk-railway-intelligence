@@ -27,3 +27,7 @@ Until now Kafka, Spark, Iceberg and Airflow ran on the laptop, with the always-o
 - The capture VM's disk-before-Kafka order (ADR-005) is kept: Redpanda is a single broker, so the raw archive remains the only durable source if the processing VM is down; missed windows are replayed from it.
 - Spec deviation (architecture.md §6): the spec assumed local Compose with an optional cloud run. The code and pipeline are unchanged; only where it runs.
 - Wrong if: 2 OCPUs cannot keep silver within the 5-minute freshness target, or memory runs out once the API and monitoring are added (re-measured on Days 11–13).
+
+## Update 2026-12-13: this VM is the whole free ARM allowance
+
+Since June 2026, Always Free ARM capacity is 2 OCPUs and 12 GB in total (1,500 OCPU-hours and 9,000 GB-hours a month), half the earlier figure. `railstream-core`, running 24/7, uses 1,488 OCPU-hours and 8,928 GB-hours in a 31-day month. Any further ARM capacity would be billed, even briefly: a larger shape or a second instance. Performance therefore comes from software, not hardware: the serving copies and lighter builds of ADR-020.
