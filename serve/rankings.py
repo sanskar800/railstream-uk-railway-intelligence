@@ -1,7 +1,9 @@
 """Rankings (task 12c.2): operators and stations by on-time %, places by delay created, each with
 a 28-day trend and its movement against the previous period of the same length.
 
-One gold query per request: 28 days grouped by key and day; periods and ranks are computed here.
+One gold query per request, aggregated in DuckDB: per key, the totals of the period and of the
+one before, and the 28-day trend as lists. Python only ranks (~4,000 places). Returning one row
+per key and day instead took 2-3.5 s for places: 80,000 rows turned into Python objects (F48).
 Definitions: docs/metrics.md §4 (punctuality at the destination) and §5 (delay created).
 """
 
@@ -48,31 +50,69 @@ def _span(day: date, n: int, back: int = 0) -> tuple[date, date]:
     return last - timedelta(days=n - 1), last
 
 
-def _total(daily: dict, span: tuple[date, date], field: str) -> int:
-    first, last = span
-    return sum(r[field] or 0 for d, r in daily.items() if first <= d <= last)
+# The daily fields each kind sums: the period totals and the trend are built from these.
+FIELDS = {
+    "operators": ("arrivals", "on_time", "delay"),
+    "stations": ("arrivals", "on_time", "delay"),
+    "delay": ("delay", "passenger_delay", "late_start"),
+}
 
 
-def _summarise(kind: str, daily: dict, span: tuple[date, date], n: int) -> dict | None:
+def keyed_sql(kind: str) -> str:
+    """One row per key: name, period totals (now_*, before_*), and the trend as day offsets
+    from the first trend day with that day's values. Parameters: $1 trend start, $2 day,
+    $3/$4 current period, $5/$6 previous period."""
+    totals = ", ".join(
+        f"sum({f}) FILTER (WHERE local_date BETWEEN ${a} AND ${b}) AS {when}_{f}"
+        for when, a, b in (("now", 3, 4), ("before", 5, 6))
+        for f in FIELDS[kind]
+    )
+    trend = ", ".join(f"list({f} ORDER BY local_date) AS trend_{f}" for f in FIELDS[kind])
+    daily = SQL[kind].replace("BETWEEN ? AND ?", "BETWEEN $1 AND $2")
+    return f"""
+        WITH daily AS ({daily})
+        SELECT key, arg_max(name, local_date) AS name, arg_max(grp, local_date) AS grp,
+               arg_max(crs, local_date) AS crs,
+               {totals},
+               list(date_diff('day', $1::DATE, local_date) ORDER BY local_date) AS trend_day,
+               {trend}
+        FROM daily GROUP BY key"""
+
+
+def _summarise(kind: str, totals: dict, n: int) -> dict | None:
     """The period's numbers for one key, or None if it is not ranked in that period."""
     if kind == "delay":
-        delay = _total(daily, span, "delay")
+        delay = totals["delay"] or 0
         if delay <= 0:
             return None
-        late = _total(daily, span, "late_start")
         return {
             "value": delay,
-            "passenger_delay_min": _total(daily, span, "passenger_delay"),
-            "late_start_share_pct": pct(late, delay),
+            "passenger_delay_min": totals["passenger_delay"] or 0,
+            "late_start_share_pct": pct(totals["late_start"] or 0, delay),
         }
-    arrivals = _total(daily, span, "arrivals")
+    arrivals = totals["arrivals"] or 0
     if arrivals < MIN_ARRIVALS_PER_DAY[kind] * n:
         return None
     return {
-        "value": pct(_total(daily, span, "on_time"), arrivals),
+        "value": pct(totals["on_time"] or 0, arrivals),
         "arrivals": arrivals,
-        "avg_delay_min": round(_total(daily, span, "delay") / arrivals, 1),
+        "avg_delay_min": round((totals["delay"] or 0) / arrivals, 1),
     }
+
+
+def _series(kind: str, row: dict) -> list:
+    """28 values, one per trend day: delay created (0 on a day without any) or on-time %."""
+    if kind == "delay":
+        series = [0] * TREND_DAYS
+        for i, v in zip(row["trend_day"], row["trend_delay"], strict=True):
+            series[i] = v
+        return series
+    series = [None] * TREND_DAYS
+    for i, on_time, arrivals in zip(
+        row["trend_day"], row["trend_on_time"], row["trend_arrivals"], strict=True
+    ):
+        series[i] = pct(on_time, arrivals)
+    return series
 
 
 def _ranks(summaries: dict[str, dict], names: dict[str, str]) -> dict[str, int]:
@@ -87,41 +127,36 @@ def _ranks(summaries: dict[str, dict], names: dict[str, str]) -> dict[str, int]:
 
 def rankings(q, kind: str, day: date, period_days: int) -> dict:
     trend = [day - timedelta(days=TREND_DAYS - 1 - i) for i in range(TREND_DAYS)]
-    rows = q(SQL[kind], [trend[0], day])
-    by_key: dict[str, dict[date, dict]] = {}
-    info: dict[str, dict] = {}
-    for r in rows:
-        by_key.setdefault(r["key"], {})[date.fromisoformat(r["local_date"])] = r
-        info[r["key"]] = {"name": r["name"], "crs": r["crs"], "group": r["grp"]}
-
     current, previous = _span(day, period_days), _span(day, period_days, back=period_days)
-    now = {k: s for k, d in by_key.items() if (s := _summarise(kind, d, current, period_days))}
-    before = {k: s for k, d in by_key.items() if (s := _summarise(kind, d, previous, period_days))}
-    names = {k: info[k]["name"] for k in by_key}
+    rows = {r["key"]: r for r in q(keyed_sql(kind), [trend[0], day, *current, *previous])}
+
+    def totals(row: dict, when: str) -> dict:
+        return {f: row[f"{when}_{f}"] for f in FIELDS[kind]}
+
+    now = {k: s for k, r in rows.items() if (s := _summarise(kind, totals(r, "now"), period_days))}
+    before = {
+        k: s for k, r in rows.items() if (s := _summarise(kind, totals(r, "before"), period_days))
+    }
+    names = {k: r["name"] for k, r in rows.items()}
     rank_now, rank_before = _ranks(now, names), _ranks(before, names)
 
     out = []
     for key, summary in now.items():
-        daily = by_key[key]
-        if kind == "delay":
-            series = [daily[d]["delay"] if d in daily else 0 for d in trend]
-        else:
-            series = [
-                pct(daily[d]["on_time"], daily[d]["arrivals"]) if d in daily else None
-                for d in trend
-            ]
+        row = rows[key]
         previous_rank = rank_before.get(key)
         out.append(
             {
                 "key": key,
-                **info[key],
+                "name": row["name"],
+                "crs": row["crs"],
+                "group": row["grp"],
                 "rank": rank_now[key],
                 "previous_rank": previous_rank,
                 # Positive = moved up the table (towards rank 1).
                 "movement": None if previous_rank is None else previous_rank - rank_now[key],
                 "previous_value": before[key]["value"] if key in before else None,
                 **summary,
-                "trend": series,
+                "trend": _series(kind, row),
             }
         )
     out.sort(key=lambda r: r["rank"])

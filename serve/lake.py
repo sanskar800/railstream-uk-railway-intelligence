@@ -9,6 +9,7 @@ with the live pipeline.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 from datetime import date, datetime
@@ -102,19 +103,38 @@ def link_gold(db: duckdb.DuckDBPyConnection, source: str) -> None:
         raise
 
 
-def serving_file(directory: str | None) -> str | None:
-    """The serving copy named by `CURRENT` (orchestration/serving.py), if it exists."""
+def serving_file(directory: str | None, pointer: str = "CURRENT") -> str | None:
+    """The serving copy a pointer names (orchestration/serving.py), if it exists: `CURRENT`
+    for gold, `JOURNEYS` for recent silver."""
     if not directory:
         return None
     try:
-        name = (Path(directory) / "CURRENT").read_text().strip()
+        name = (Path(directory) / pointer).read_text().strip()
     except OSError:
         return None
     path = Path(directory) / name
     return str(path) if name and path.is_file() else None
 
 
+# The journey pages read silver through these views (serve/journey.py), both with a `headcode`
+# column: `recent` is the nightly copy of the last 14 complete days, sorted by headcode and train
+# (ADR-020); `live` is Iceberg, for the days the copy does not cover.
+RECENT_SILVER = "memory.journeys.recent"
+LIVE_SILVER = "memory.journeys.live"
+
+
+def link_silver(db: duckdb.DuckDBPyConnection, source: str = "lake.silver") -> None:
+    """Create the `live` journey view over `source`.trust_movement (Iceberg in production)."""
+    db.execute("CREATE SCHEMA IF NOT EXISTS memory.journeys")
+    db.execute(
+        f"CREATE OR REPLACE VIEW {LIVE_SILVER} AS "
+        f"SELECT *, substr(train_id, 3, 4) AS headcode FROM {source}.trust_movement"
+    )
+
+
 class Lake:
+    journeys_cover: tuple[datetime, datetime] | None = None  # UTC [from, to) of the journey copy
+
     def __init__(
         self, env: dict | None = None, db: duckdb.DuckDBPyConnection | None = None
     ) -> None:
@@ -123,11 +143,26 @@ class Lake:
         self.db = db or open_lake(env, env.get("API_DUCKDB_MEMORY", "512MB"), threads=2)
         self.serving_dir = env.get("API_SERVING_DIR")
         self.gold_source: str | None = None  # the serving file in use; None = Iceberg
-        self._alias: str | None = None
+        self.journeys_source: str | None = None
+        self._aliases: dict[str, str | None] = {"serving": None, "journeys": None}
         self._generation = 0
         self._swap = threading.Lock()
         link_gold(self.db, "lake.gold")
+        with contextlib.suppress(duckdb.CatalogException):  # a lake without silver (tests)
+            link_silver(self.db)
         self.refresh_gold()
+        self.refresh_journeys()
+
+    def _attach(self, path: str, prefix: str) -> str:
+        self._generation += 1
+        alias = f"{prefix}_{self._generation}"
+        self.db.execute(f"ATTACH {quote(path)} AS {alias} (READ_ONLY)")
+        return alias
+
+    def _replace(self, prefix: str, alias: str | None) -> None:
+        old, self._aliases[prefix] = self._aliases[prefix], alias
+        if old:  # queries already running on the old file finish first
+            self._detach_later(old)
 
     def refresh_gold(self) -> bool:
         """Read gold from the newest serving file (ADR-020), or from Iceberg when there is none.
@@ -136,24 +171,51 @@ class Lake:
         with self._swap:
             if path == self.gold_source:
                 return False
-            old = self._alias
+            alias = None
             if path is None:
                 link_gold(self.db, "lake.gold")
-                self._alias = None
             else:
-                self._generation += 1
-                alias = f"serving_{self._generation}"
-                self.db.execute(f"ATTACH {quote(path)} AS {alias} (READ_ONLY)")
+                alias = self._attach(path, "serving")
                 try:
                     link_gold(self.db, f"{alias}.gold")
                 except duckdb.Error:
                     self.db.execute(f"DETACH {alias}")
                     raise
-                self._alias = alias
             self.gold_source = path
-        if old:
-            self._detach_later(old)
+            self._replace("serving", alias)
         return True
+
+    def refresh_journeys(self) -> bool:
+        """Use the newest journey copy for the days it covers; True if it changed."""
+        path = serving_file(self.serving_dir, "JOURNEYS")
+        with self._swap:
+            if path == self.journeys_source:
+                return False
+            alias, cover = None, None
+            if path is not None:
+                alias = self._attach(path, "journeys")
+                try:
+                    self.db.execute("CREATE SCHEMA IF NOT EXISTS memory.journeys")
+                    self.db.execute(
+                        f"CREATE OR REPLACE VIEW {RECENT_SILVER} AS "
+                        f"SELECT * FROM {alias}.silver.trust_movement"
+                    )
+                    cover = self.db.execute(
+                        f"SELECT covered_from, covered_to FROM {alias}.published"
+                    ).fetchone()
+                except duckdb.Error:
+                    self.db.execute(f"DETACH {alias}")
+                    raise
+            self.journeys_source, self.journeys_cover = path, cover
+            self._replace("journeys", alias)
+        return True
+
+    def silver_for(self, start: datetime, end: datetime) -> str:
+        """The journey view for reports in [start, end): the copy if it holds all of them."""
+        cover = self.journeys_cover
+        if cover and cover[0] <= start and end <= cover[1]:
+            return RECENT_SILVER
+        return LIVE_SILVER
 
     def _detach_later(self, alias: str, tries: int = 3) -> None:
         timer = threading.Timer(DETACH_AFTER_S, self._detach, [alias, tries])

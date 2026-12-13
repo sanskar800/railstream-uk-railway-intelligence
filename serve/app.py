@@ -145,6 +145,11 @@ def create_app(
 
         return cache.get(("ready",), freshness)
 
+    def silver_for(d: date) -> str:
+        """The nightly journey copy for the days it covers, else Iceberg (ADR-020)."""
+        choose = getattr(state["lake"], "silver_for", None)
+        return choose(*journey.day_window(d)) if choose else journey.SILVER
+
     def resolve(day: date | None) -> date:
         return day or cache.get(("latest_day",), lambda: gold.latest_day(lake_query))
 
@@ -164,9 +169,11 @@ def create_app(
             lake_query, stanox, start, lookup("coordinates"), lookup("operator_names")
         ),
         "rankings": lambda d, kind, n: rankings.rankings(lake_query, kind, d, n),
-        "journeys": lambda d, code: journey.search(lake_query, d, code, lookup("operator_names")),
+        "journeys": lambda d, code: journey.search(
+            lake_query, d, code, lookup("operator_names"), silver_for(d)
+        ),
         "journey": lambda d, train_id: journey.journey(
-            lake_query, train_id, d, lookup("coordinates"), lookup("operator_names")
+            lake_query, train_id, d, lookup("coordinates"), lookup("operator_names"), silver_for(d)
         ),
     }
 
@@ -224,6 +231,8 @@ def create_app(
             try:
                 if state["lake"].refresh_gold():
                     new_gold()
+                if state["lake"].refresh_journeys():  # same data: cached answers stay valid
+                    log.info("journeys now from %s", state["lake"].journeys_source)
             except Exception:  # keep serving the copy in use; try again shortly
                 log.exception("switching to the new serving copy failed")
             stop.wait(SERVING_CHECK_S)

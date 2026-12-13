@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from serve import journey
 from serve.app import create_app
-from serve.lake import Lake, link_gold
+from serve.lake import Lake, link_gold, link_silver
 
 SILVER_ROW = (
     "('{train}', '{ev}', '{pev}', '2026-11-18 {actual}:00+00', '2026-11-18 {planned}:00+00', "
@@ -79,6 +79,7 @@ def api():
     lake.db = duckdb.connect()
     lake.db.execute(SETUP)
     link_gold(lake.db, "lake.gold")
+    link_silver(lake.db)
     with TestClient(create_app(lake=lake, cache_ttl_s=60)) as client:
         yield client
 
@@ -143,3 +144,45 @@ def test_thresholds_equal_the_dbt_project():
     )
     assert int(found["delay_step_threshold_min"]) == journey.STEP_MIN
     assert int(found["implausible_delay_min"]) == journey.IMPLAUSIBLE_MIN
+
+
+def test_the_nightly_copy_answers_exactly_as_iceberg(tmp_path):
+    """ADR-020: past days come from the sorted journey copy, with the same answers."""
+    from datetime import UTC, date, datetime
+
+    from orchestration import serving
+    from serve.lake import LIVE_SILVER, RECENT_SILVER
+
+    src = tmp_path / "lake.duckdb"
+    with duckdb.connect() as db:
+        db.execute(SETUP)
+        db.execute(f"ATTACH '{src}' AS src; COPY FROM DATABASE lake TO src; DETACH src")
+    out = tmp_path / "serving"
+    result = serving.publish_journeys(
+        out,
+        lambda con: con.execute(f"ATTACH '{src}' AS lake (READ_ONLY)"),
+        now=datetime(2026, 11, 21, 5, 0, tzinfo=UTC),
+    )
+    assert result["rows"] == len(REPORTS)
+    assert result["covered"] == ["2026-11-06T00:00:00+00:00", "2026-11-21T00:00:00+00:00"]
+
+    def client(lake):
+        return TestClient(create_app(lake=lake, cache_ttl_s=60, warm=False))
+
+    live_db = duckdb.connect()
+    live_db.execute(SETUP)
+    live = Lake(env={}, db=live_db)
+    copy_db = duckdb.connect()
+    copy_db.execute(SETUP)
+    copy = Lake(env={"API_SERVING_DIR": str(out)}, db=copy_db)
+    assert copy.silver_for(*journey.day_window(date(2026, 11, 18))) == RECENT_SILVER
+    assert copy.silver_for(*journey.day_window(date(2026, 11, 20))) == LIVE_SILVER  # till noon 21st
+    copy_db.execute("DELETE FROM lake.silver.trust_movement")  # so only the copy can answer
+    with client(live) as a, client(copy) as b:
+        for path, params in [
+            ("/api/journeys", {"headcode": "1Y07", "day": "2026-11-18"}),
+            (f"/api/journeys/{Y07}", {"day": "2026-11-18"}),
+            ("/api/journeys/771M98MP18", {"day": "2026-11-18"}),
+        ]:
+            expected = a.get(path, params=params).json()
+            assert expected and b.get(path, params=params).json() == expected

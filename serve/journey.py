@@ -17,8 +17,9 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from serve.gold import EVENTS
+from serve.lake import LIVE_SILVER
 
-SILVER = "lake.silver.trust_movement"
+SILVER = LIVE_SILVER  # Iceberg; the nightly copy (RECENT_SILVER) for days it covers, ADR-020
 LONDON = ZoneInfo("Europe/London")
 STEP_MIN = 3  # var delay_step_threshold_min
 IMPLAUSIBLE_MIN = 720  # var implausible_delay_min
@@ -40,7 +41,7 @@ def day_digits(day: date) -> str:
     return f"{day.day:02d}"
 
 
-def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
+def search(q, day: date, headcode: str, operators: dict, silver: str = SILVER) -> list[dict]:
     """Trains that ran as `headcode` and started on `day`: headcodes are not unique (three
     1Y07s ran on 18 Nov 2026), so the person chooses by route and time."""
     start, end = day_window(day)
@@ -51,8 +52,8 @@ def search(q, day: date, headcode: str, operators: dict) -> list[dict]:
                min(actual_ts) AS first_ts,
                arg_max(location_name, actual_ts) AS destination,
                arg_max(crs, actual_ts) AS destination_crs, max(actual_ts) AS last_ts
-        FROM {SILVER}
-        WHERE actual_ts >= ? AND actual_ts < ? AND substr(train_id, 3, 4) = ?
+        FROM {silver}
+        WHERE actual_ts >= ? AND actual_ts < ? AND headcode = ?
           AND substr(train_id, 9, 2) = ?
         GROUP BY train_id ORDER BY first_ts
         """,
@@ -96,8 +97,8 @@ WITH reports AS (
            lag(delay_min) OVER w AS previous_delay,
            lag(actual_ts) OVER w AS previous_ts,
            row_number() OVER w AS report_seq
-    FROM {SILVER}
-    WHERE actual_ts >= ? AND actual_ts < ? AND train_id = ?
+    FROM {{silver}}
+    WHERE actual_ts >= ? AND actual_ts < ? AND headcode = ? AND train_id = ?
       -- the scope filters of stg_movements (metrics.md §2)
       AND variation_status <> 'OFF ROUTE' AND planned_ts IS NOT NULL
       AND NOT identity_unresolved AND abs(delay_min) < {IMPLAUSIBLE_MIN}
@@ -149,11 +150,14 @@ def _role(event: dict) -> str:
     return "caught"
 
 
-def journey(q, train_id: str, day: date, places: dict, operators: dict) -> dict | None:
+def journey(
+    q, train_id: str, day: date, places: dict, operators: dict, silver: str = SILVER
+) -> dict | None:
     if train_id[8:10] != day_digits(day):
         return None  # this train_id belongs to another day
     start, end = day_window(day)
-    rows = q(REPORTS_SQL, [start, end, train_id])
+    # headcode as well as train_id: the copy is sorted by headcode, so this skips row groups.
+    rows = q(REPORTS_SQL.format(silver=silver), [start, end, train_id[2:6], train_id])
     if not rows:
         return None
     # The first journey in the window (a gap of over 6 hours would start another, as in gold).

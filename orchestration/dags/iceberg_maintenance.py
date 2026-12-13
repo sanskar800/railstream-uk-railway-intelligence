@@ -2,11 +2,13 @@
 
 One task per table, in sequence (the streaming jobs keep committing meanwhile, so tables are done
 one at a time). Spark work runs on the Spark Connect server (ADR-015); rules in
-orchestration/maintenance.py. Results accumulate in ops.maintenance_runs.
+orchestration/maintenance.py. Results accumulate in ops.maintenance_runs. After silver, the
+journey pages' local copy of recent silver is rebuilt (orchestration/serving.py, ADR-020).
 """
 
 from datetime import UTC, datetime, timedelta
 
+from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import dag, task
 
 # Gold first: small (1-4 min each), and it must be compacted inside the hour when no gold
@@ -62,6 +64,22 @@ def iceberg_maintenance():
         if previous is not None:
             previous >> current
         previous = current
+        if table == "silver.trust_movement":
+            silver = current
+
+    # The journey pages' copy of the last 14 complete days of silver (ADR-020), right after
+    # silver's compaction, when reading it is quickest. Runs even if that compaction failed:
+    # silver is still correct, only slower to read. A failed copy leaves yesterday's in use.
+    journeys = BashOperator(
+        task_id="publish_journeys",
+        bash_command=(
+            "cd /opt/railstream && /opt/dbt/bin/python -m orchestration.serving --journeys"
+        ),
+        trigger_rule="all_done",
+        do_xcom_push=False,
+        execution_timeout=timedelta(minutes=20),
+    )
+    silver >> journeys
 
 
 iceberg_maintenance()

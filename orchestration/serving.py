@@ -108,10 +108,10 @@ def _verify(con, start: date) -> None:
             raise RuntimeError(f"serving copy differs from Iceberg: gold.{table} {here} vs {there}")
 
 
-def current_file(directory: Path) -> Path | None:
-    """The file `CURRENT` names, if it exists."""
+def current_file(directory: Path, pointer: str = POINTER) -> Path | None:
+    """The file a pointer (`CURRENT`, `JOURNEYS`) names, if it exists."""
     try:
-        name = (directory / POINTER).read_text().strip()
+        name = (directory / pointer).read_text().strip()
     except OSError:
         return None
     path = directory / name
@@ -126,12 +126,22 @@ def _previous_start(path: Path) -> date | None:
         return None
 
 
-def _prune(directory: Path, keep: Path) -> None:
-    files = sorted(directory.glob("gold-*.duckdb"))
-    for old in files[:-KEEP]:
+def _prune(directory: Path, keep: Path, prefix: str = "gold", versions: int = KEEP) -> None:
+    files = sorted(directory.glob(f"{prefix}-*.duckdb"))
+    for old in files[:-versions]:
         if old != keep:
             old.unlink(missing_ok=True)
             Path(f"{old}.wal").unlink(missing_ok=True)
+
+
+def _install(new: Path, final: Path, pointer: str) -> None:
+    """Give the finished file its name, then point `pointer` at it (a rename: atomic)."""
+    os.chmod(new, 0o644)  # the API reads it as another user
+    os.replace(new, final)
+    tmp = final.parent / f"{pointer}.tmp"
+    tmp.write_text(final.name + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, final.parent / pointer)  # the API sees the old name or the new
 
 
 def publish(
@@ -185,12 +195,7 @@ def publish(
         }
         con.execute("CHECKPOINT")  # everything in the file: no WAL travels with it
         con.close()
-        os.chmod(new, 0o644)  # the API reads it as another user
-        os.replace(new, final)
-        pointer = directory / f"{POINTER}.tmp"
-        pointer.write_text(final.name + "\n")
-        os.chmod(pointer, 0o644)
-        os.replace(pointer, directory / POINTER)  # atomic: the API sees the old name or the new
+        _install(new, final, POINTER)
     except BaseException:
         new.unlink(missing_ok=True)
         raise
@@ -205,11 +210,94 @@ def publish(
     }
 
 
+JOURNEY_POINTER = "JOURNEYS"
+JOURNEY_DAYS = 14
+# What the journey pages read (serve/journey.py): the scope filters and the report order.
+JOURNEY_COLUMNS = (
+    "train_id", "toc_id", "event_type", "planned_event_type", "actual_ts", "planned_ts",
+    "gbtt_ts", "loc_stanox", "location_name", "crs", "platform", "delay_min",
+    "variation_status", "identity_unresolved", "msg_queue_ts", "event_key",
+)  # fmt: skip
+
+
+def journey_range(now: datetime, days: int = JOURNEY_DAYS) -> tuple[datetime, datetime]:
+    """UTC bounds of the copy: from the start of the UK day `days + 1` ago to the start of
+    today. A train's reports run to noon the next day (serve/journey.py, day_window), so the
+    last complete day in it is the day before yesterday; yesterday and today read Iceberg."""
+    london = ZoneInfo("Europe/London")
+    today = now.astimezone(london).date()
+
+    def midnight(d: date) -> datetime:
+        return datetime.combine(d, datetime.min.time(), london).astimezone(ZoneInfo("UTC"))
+
+    return midnight(today - timedelta(days=days + 1)), midnight(today)
+
+
+def publish_journeys(
+    directory: Path,
+    attach: Callable[[duckdb.DuckDBPyConnection], None] = attach_lake,
+    now: datetime | None = None,
+) -> dict:
+    """Copy recent silver for the journey pages (ADR-020 addendum): the last 14 complete days,
+    with a `headcode` column, sorted by headcode and train, so finding one train or headcode
+    skips almost every row group. Rebuilt whole each night after silver's compaction."""
+    started = time.monotonic()
+    now = now or datetime.now(ZoneInfo("UTC"))
+    start, end = journey_range(now)
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = now.astimezone(ZoneInfo("UTC")).strftime("%Y%m%dT%H%M%S")
+    final = directory / f"journeys-{stamp}.duckdb"
+    new = directory / f"journeys-{stamp}.tmp"
+    for leftover in (new, Path(f"{new}.wal")):
+        leftover.unlink(missing_ok=True)
+    columns = ", ".join(JOURNEY_COLUMNS)
+    where = "actual_ts >= ? AND actual_ts < ?"
+    try:
+        con = duckdb.connect(str(new))
+        attach(con)
+        con.execute("CREATE SCHEMA silver")
+        con.execute(
+            f"CREATE TABLE silver.trust_movement AS SELECT {columns}, "
+            f"substr(train_id, 3, 4) AS headcode FROM lake.silver.trust_movement WHERE {where} "
+            "ORDER BY headcode, train_id, actual_ts",
+            [start, end],
+        )
+        here = con.execute("SELECT count(*) FROM silver.trust_movement").fetchone()[0]
+        there = con.execute(
+            f"SELECT count(*) FROM lake.silver.trust_movement WHERE {where}", [start, end]
+        ).fetchone()[0]
+        if here != there:
+            raise RuntimeError(f"journey copy has {here} rows, silver {there}")
+        con.execute(
+            "CREATE TABLE published AS SELECT ?::TIMESTAMPTZ AS published_at, "
+            "?::TIMESTAMPTZ AS covered_from, ?::TIMESTAMPTZ AS covered_to",
+            [now, start, end],
+        )
+        con.execute("CHECKPOINT")
+        con.close()
+        _install(new, final, JOURNEY_POINTER)
+    except BaseException:
+        new.unlink(missing_ok=True)
+        raise
+    _prune(directory, final, prefix="journeys", versions=2)
+    return {
+        "file": final.name,
+        "covered": [start.isoformat(), end.isoformat()],
+        "rows": here,
+        "bytes": final.stat().st_size,
+        "seconds": round(time.monotonic() - started, 1),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--full", action="store_true", help="rebuild the whole file")
+    parser.add_argument("--journeys", action="store_true", help="the recent-silver copy instead")
     args = parser.parse_args()
     directory = Path(os.environ.get("SERVING_DIR", "/opt/serving"))
+    if args.journeys:
+        print(f"SERVING journeys published {publish_journeys(directory)}", flush=True)
+        return
     result = publish(directory, full=args.full)
     print(f"SERVING published {result}", flush=True)
 
