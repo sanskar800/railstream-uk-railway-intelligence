@@ -609,3 +609,24 @@ The Explorer (task 12c.3, ADR-019) runs browser SQL in a second, locked DuckDB i
   - Result: 1.9 s right after a restart, then 3–9 ms.
 - **Alarm states** are not shown yet: the VM's identity may publish metrics but not read alarms (404 NotAuthorizedOrNotFound). That needs one statement in the policy (development.md).
 - Evidence: status.json and API timings on the VM, screenshot 2026-12-12 ~23:00 UTC.
+
+## F48. Serving gold from a local copy: most cold pages 15-50x faster; what is still slow is not storage (2026-12-13)
+
+ADR-020 moved the API's gold reads from Iceberg to a local DuckDB copy written after each build, and made most builds light. Measured on the VM, with the cache cold for each request:
+
+- **Gold pages:**
+  - Hotspots for a past day went from 0.95 s to 0.05 s, incidents from 0.80 s to 0.02 s, and a map hour from 1.19 s to 0.02 s. The station page went from 2.15 s to 0.05 s, and operators from 0.44 s to 0.03 s.
+  - "After" was measured with the VM busier (load 6.0 during a gold build, against 1.7 before).
+  - The repeat requests and the warmed live day stay at 3-11 ms.
+- **Still slow, and why:**
+  - *Delay ranking for a past day*, 2.7-3.5 s. Its SQL takes 0.12 s; the time goes on turning 80,942 daily rows into Python objects and ranking about 4,000 places. Casting the sums to BIGINT saved about 40 % of the fetch, because DuckDB returns integer sums as DECIMAL(38,0), which become `Decimal` objects. The fix is to aggregate in SQL rather than in Python. Past days are cached for 6 h, and the live day is warmed.
+  - *Journeys* (1-4 s) read silver, not gold. They are untouched by this change.
+  - *CPU:* during a gold build both share the VM's 2 OCPUs.
+- **Row order matters even in a local file.** Writing the copy in date order made a past day's query about 2x faster (0.09 s instead of 0.13-0.21 s), because DuckDB skips row groups by their min/max. The file also shrank from 73 MB to 58 MB, because sorted columns compress better.
+- **Publishing:**
+  - A full copy took 17.4 s (62 s during a build); a 3-day window refresh took 15.4 s.
+  - The API switched to each new file within 10 s and dropped 63 cached answers.
+  - The old file stays open for 120 s, then is detached; both were seen open together in `/proc/1/fd`.
+- **Light builds:** the first one ran 36 tests instead of 40 and took 196 s. It ran during a full publish, so it is not yet a clean comparison with the 262-384 s builds of 12 Dec.
+- Evidence: `results/dev/2026-12-13-serving-copy/`.
+

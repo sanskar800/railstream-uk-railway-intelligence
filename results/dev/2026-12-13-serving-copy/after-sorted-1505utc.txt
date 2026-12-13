@@ -1,0 +1,27 @@
+Sun Dec 13 15:05:33 UTC 2026
+5.96 4.87 4.32 7/1120 1745123
+INFO:     railstream.api: gold now from /serving/gold-20261213T150335.duckdb; 63 cached answers dropped
+== after-sorted  live day 2026-12-13
+Pulse (live)               0.01s first       11 ms again      1.6 KB  /api/pulse
+Pulse (live)               0.00s first        4 ms again      7.5 KB  /api/hotspots?limit=40
+Pulse (live)               0.00s first        3 ms again      1.7 KB  /api/incidents?limit=5
+Pulse (live)               0.01s first        4 ms again      6.3 KB  /api/rankings/operators?days=14
+Map (live)                 0.00s first        3 ms again     18.6 KB  /api/hotspots?limit=100
+Map (live)                 0.00s first        4 ms again      4.1 KB  /api/incidents?limit=12
+Pulse (past)               0.54s first       10 ms again      1.6 KB  /api/pulse?day=2026-12-08
+Pulse (past)               0.05s first        8 ms again      7.6 KB  /api/hotspots?day=2026-12-08&limit=40
+Pulse (past)               0.02s first        3 ms again      1.7 KB  /api/incidents?day=2026-12-08&limit=5
+Pulse (past)               0.03s first        4 ms again     11.2 KB  /api/rankings/operators?day=2026-12-08&days=14
+Map hour (past)            0.02s first        4 ms again     18.4 KB  /api/hotspots?day=2026-12-08&hour=17&limit=100
+Incident (past)            0.52s first        4 ms again     27.4 KB  /api/incidents/77301/2026-12-08T16%3A02%3A00%2B00%3A00
+Journeys search (past)     0.84s first        9 ms again      2.3 KB  /api/journeys?headcode=2A20&day=2026-12-08
+Journey (past)             3.95s first       11 ms again     21.0 KB  /api/journeys/121Y07M608?day=2026-12-08
+Rankings (live)            0.02s first        5 ms again     16.1 KB  /api/rankings?kind=delay&period=7&limit=50
+Rankings (live)            1.26s first        7 ms again     17.5 KB  /api/rankings?kind=stations&period=14&limit=50
+Rankings (past)            3.53s first        4 ms again     16.1 KB  /api/rankings?kind=delay&period=7&day=2026-12-08&limit=50
+Station (live)             0.05s first        4 ms again      2.0 KB  /api/stations/BHM
+Status                     0.01s first        4 ms again     17.6 KB  /api/status
+App shell                  0.02s first        4 ms again      0.8 KB  /
+App shell                  0.00s first        3 ms again      0.0 KB  /api/days
+6.41 5.02 4.38 3/1126 1745515
+
