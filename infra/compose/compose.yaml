@@ -323,7 +323,7 @@ services:
       - ../../data/status:/status:ro
       - gold-serving:/serving:ro
     ports:
-      - 127.0.0.1:8090:8090     # private until public hosting (later task); via make tunnel
+      - 127.0.0.1:8090:8090     # never public: the internet reaches it only through caddy
     depends_on:
       lakekeeper: {condition: service_healthy}
       seaweedfs: {condition: service_healthy}
@@ -337,7 +337,29 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
+  # Public HTTPS entry point (ADR-021): `make public` on the VM. Needs PUBLIC_HOST in .env and
+  # TCP 80/443 open in the subnet's security list (80 only for certificates and the redirect).
+  caddy:
+    image: caddy:2.10-alpine
+    profiles: ["public"]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data        # certificates and the ACME account: keep, or Let's Encrypt
+      - caddy-config:/config    # rate limits re-issuing on every restart
+    ports:
+      - 80:80
+      - 443:443
+    depends_on:
+      api: {condition: service_healthy}
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *default-logging
+
 volumes:
+  caddy-data:
+  caddy-config:
   gold-serving:   # created by the Airflow container first (make airflow before make serve)
   airflow-home:
   spark-checkpoints:

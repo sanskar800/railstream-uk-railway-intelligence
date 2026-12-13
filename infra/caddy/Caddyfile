@@ -1,0 +1,25 @@
+# Public entry point (ADR-021): HTTPS with automatic Let's Encrypt certificates, in front of the
+# API, which stays unreachable from outside (127.0.0.1:8090 on the host, `api:8090` in Docker).
+# Caddy sets X-Forwarded-For to the real client address and ignores any value a client sends,
+# so the API's rate limit and the Explorer's sign-in limit count real clients.
+{
+	servers {
+		protocols h1 h2 # no HTTP/3: it needs UDP 443, which the security list does not open
+	}
+}
+
+{$PUBLIC_HOST} {
+	request_body {
+		max_size 64KB # the largest request is an Explorer query (at most 20,000 characters)
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	reverse_proxy api:8090
+	# No access log: client addresses are personal data, and nothing here needs them kept.
+}

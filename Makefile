@@ -4,7 +4,7 @@
 # .env is optional for the local stack: every variable it can set has a local default.
 COMPOSE = docker compose $(if $(wildcard .env),--env-file .env,) -f infra/compose/compose.yaml
 
-.PHONY: naptan-seed serving-full serve verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
+.PHONY: naptan-seed serving-full serve public verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
 
 help:  ## List targets
 	@uv run python -c "import re; [print(f\"{m[0]:<12} {m[1]}\") for m in re.findall(r\"^([a-z-]+):.*## (.*)$$\", open(\"Makefile\").read(), re.M)]"
@@ -103,6 +103,11 @@ serve:  ## Start the public API (read-only) on the VM: http://localhost:8090/api
 	@# Created by us, not by Docker (which would make it root's): the minute job writes here.
 	mkdir -p data/status
 	$(COMPOSE) --profile serve up -d --build --wait api
+
+public:  ## Serve the site over HTTPS at PUBLIC_HOST (on the VM; ADR-021): API + Caddy
+	@grep -q '^PUBLIC_HOST=.' .env || { echo "set PUBLIC_HOST=<name>.duckdns.org in .env"; exit 1; }
+	mkdir -p data/status
+	$(COMPOSE) --profile serve --profile public up -d --build --wait api caddy
 
 verify-deploy:  ## On a VM: check the code in each running container matches this checkout
 	bash scripts/verify_deploy.sh

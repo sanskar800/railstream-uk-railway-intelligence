@@ -23,7 +23,11 @@ export function App() {
       </Routes>
       <footer className="footer">
         <span>RailStream is unofficial and built on open data. Not affiliated with Network Rail or any train operator.</span>
-        <span>Station locations: NaPTAN (Open Government Licence v3.0). Map data © OpenStreetMap contributors.</span>
+        <span>
+          Train movements: Network Rail open data feeds, used under the{" "}
+          <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>.
+          Station locations: NaPTAN (OGL v3.0). Map data © OpenStreetMap contributors.
+        </span>
       </footer>
     </>
   );
