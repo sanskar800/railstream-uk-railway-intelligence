@@ -258,6 +258,10 @@ def publish_journeys(
         con = duckdb.connect(str(new))
         attach(con)
         con.execute("CREATE SCHEMA silver")
+        # One transaction: DuckDB reads one Iceberg snapshot for all of it, so the check below
+        # compares like with like while silver keeps committing (a late report once made the
+        # counts differ by 1 outside a transaction, F50).
+        con.execute("BEGIN")
         con.execute(
             f"CREATE TABLE silver.trust_movement AS SELECT {columns}, "
             f"substr(train_id, 3, 4) AS headcode FROM lake.silver.trust_movement WHERE {where} "
@@ -270,6 +274,7 @@ def publish_journeys(
         ).fetchone()[0]
         if here != there:
             raise RuntimeError(f"journey copy has {here} rows, silver {there}")
+        con.execute("COMMIT")
         con.execute(
             "CREATE TABLE published AS SELECT ?::TIMESTAMPTZ AS published_at, "
             "?::TIMESTAMPTZ AS covered_from, ?::TIMESTAMPTZ AS covered_to",
