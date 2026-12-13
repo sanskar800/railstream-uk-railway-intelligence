@@ -96,6 +96,7 @@ def test_frontend_routes_serve_the_app_and_api_typos_stay_404(tmp_path):
     with TestClient(create_app(lake=FakeLake(), cache_ttl_s=60, web_dir=str(tmp_path))) as c:
         assert "id=root" in c.get("/").text
         assert "id=root" in c.get("/map").text  # the browser router handles app routes
+        assert c.head("/").status_code == 200  # uptime checkers use HEAD
         assert c.get("/assets/app.js").text == "console.log(1)"
         assert c.get("/favicon.svg").text == "<svg/>"
         assert c.get("/api/no-such-endpoint").status_code == 404

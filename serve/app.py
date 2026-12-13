@@ -374,7 +374,8 @@ def create_app(
         app.mount("/assets", StaticFiles(directory=web / "assets"), name="assets")
         root = web.resolve()
 
-        @app.get("/{path:path}", include_in_schema=False)
+        # HEAD too: uptime checkers and link previews often send HEAD, which GET routes refuse.
+        @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         def frontend(path: str):
             if path == "api" or path.startswith("api/"):
                 raise HTTPException(
