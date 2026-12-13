@@ -75,15 +75,21 @@ def _counts(con, schema: str, table: str, start: date) -> dict:
 
 
 def _fill(con, start: date | None) -> None:
-    """Refresh dated tables from `start` (None: whole), replace the small ones whole."""
+    """Refresh dated tables from `start` (None: whole), replace the small ones whole. Rows are
+    written in date order, so a query for one day skips the other row groups (F48: 2x faster
+    for a past day, and 58 MB instead of 73)."""
     con.execute("CREATE SCHEMA IF NOT EXISTS gold")
     for table in DATED:
         if start is None:
-            con.execute(f"CREATE OR REPLACE TABLE gold.{table} AS SELECT * FROM lake.gold.{table}")
+            con.execute(
+                f"CREATE OR REPLACE TABLE gold.{table} AS "
+                f"SELECT * FROM lake.gold.{table} ORDER BY local_date"
+            )
         else:
             con.execute(f"DELETE FROM gold.{table} WHERE local_date >= ?", [start])
             con.execute(
-                f"INSERT INTO gold.{table} SELECT * FROM lake.gold.{table} WHERE local_date >= ?",
+                f"INSERT INTO gold.{table} SELECT * FROM lake.gold.{table} "
+                "WHERE local_date >= ? ORDER BY local_date",
                 [start],
             )
     for table in WHOLE:
