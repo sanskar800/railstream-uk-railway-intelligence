@@ -630,3 +630,18 @@ ADR-020 moved the API's gold reads from Iceberg to a local DuckDB copy written a
 - **Light builds:** the first one ran 36 tests instead of 40 and took 196 s. It ran during a full publish, so it is not yet a clean comparison with the 262-384 s builds of 12 Dec.
 - Evidence: `results/dev/2026-12-13-serving-copy/`.
 
+## F49. Going public: certificate in 4 seconds, and only 80/443 answer from outside (2026-12-13)
+
+`make public` (ADR-021) at about 15:51 UTC, checked from outside the VM:
+
+- **Certificate:** Let's Encrypt validated `railstream-gb.duckdns.org` over HTTP-01 from 5 vantage points and issued the certificate about 4 s after Caddy started. Renewal is automatic.
+- **First try failed on DNS, not on the server.** The DuckDNS form saves the value that is in the box when "update ip" is clicked. The first click re-saved the creator's own IP, and DuckDNS's own nameservers kept answering that. Caddy was started only after both DuckDNS and Google answered with the VM's IP, so no failed attempt counted against Let's Encrypt's limits.
+- **From the internet:**
+  - HTTP gets a 308 redirect to HTTPS.
+  - HSTS, nosniff, `X-Frame-Options: DENY` and the referrer policy are present.
+  - The Explorer cookie is now `Secure` (with HttpOnly, SameSite=strict, path /api/explorer).
+  - Ports 8090 (API), 8086 (Airflow), 8181 (Lakekeeper), 8333 (SeaweedFS), 9092 and 29092 (Kafka) are unreachable.
+- **Speed through the internet from the laptop:** 0.12-0.19 s for health, days, pulse, hotspots, status and the app page. Most of that is the network round trip; the API itself answers in 3-11 ms when warm (F48).
+- **Rate limit:** 200 parallel requests from one client gave 40 × 200 and 160 × 429 (`Retry-After: 1`). Health checks are exempt.
+- **One fix after launch:** `HEAD /` returned 405, because the app route was GET-only. Uptime checkers use HEAD, so the route now answers both.
+
