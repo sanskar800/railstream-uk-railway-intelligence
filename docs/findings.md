@@ -1,22 +1,5 @@
 # Findings
 
-## Recovery follow-up (2026-11-16)
-
-The migration review reproduced two failure cases using temporary files: a partial
-last append raised JSONDecodeError during last-frame lookup, and replay read a
-plain hour plus its compressed copy twice. The fixes now quarantine an incomplete
-tail before truncation, preserve valid records missing only a newline, ignore
-compression temporary files, and select the plain hour while it exists. Corruption
-inside complete records remains an explicit error. Replay now preflights missing
-hours and returns nonzero for skipped input, empty windows or incomplete delivery.
-See `recovery.md` and the regression tests in `tests/unit/test_capture.py`,
-`test_replay.py` and `test_replay_cli.py`.
-
-The historical kill-test evidence below is unchanged. Its random delay does not
-guarantee hitting a commit boundary. The revised test checks that Docker actually
-accepted each kill and that the interrupted job did not exit successfully; this
-destructive integration test was not rerun in the follow-up.
-
 Notable observations made while building, with the evidence behind each number. Development evidence, **not benchmark results**.
 
 ## F1. The movement feed batches messages into frames (2026-11-03)
@@ -157,8 +140,8 @@ Integration test (`make it`), each run on its own topic, table and checkpoint: 5
 Three captured days yielded 1,970,245 movements and 778 correction messages; 474
 matched candidate planned-call groups contained different actual times. Actual
 time is therefore mutable and cannot identify a correction (ADR-008). The generated
-profile and reproducible script are under `results/dev/2026-11-16-silver-profile/`
-and `scripts/profile_movements.py`.
+profile is under `results/dev/2026-11-16-silver-profile/` (the one-off profiling
+script was removed afterwards; it is in the git history).
 
 The new Spark silver scenario verified one current row across four revisions,
 three stream restarts from the same checkpoint, old/repeated replay without extra

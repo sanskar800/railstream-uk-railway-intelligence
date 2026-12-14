@@ -147,7 +147,7 @@ passing through silver does not make a report suitable for every metric.
 CORPUS joins preserve unknown locations with `location_matched=false` and null
 names. Every enriched row records its reference version. Refreshing CORPUS affects
 subsequent processing/replay of current rows; stored revision enrichment is
-immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
+immutable. See ADR-008 and ADR-009 for details.
 
 ## 11. Replay benchmark (Day 13, `bench/`)
 

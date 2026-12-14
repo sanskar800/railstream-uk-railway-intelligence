@@ -40,7 +40,7 @@ def quarantine(path: Path, reason: str) -> Path:
     os.replace(path, target)
     log.error(
         "CAPTURE FILE QUARANTINED: %s -> %s (%s). Capture continues; this hour is excluded "
-        "from compression, pull-raw and replay until repaired by hand (docs/recovery.md).",
+        "from compression, pull-raw and replay until repaired by hand (docs/development.md §5).",
         path, target.name, reason,
     )  # fmt: skip
     return target

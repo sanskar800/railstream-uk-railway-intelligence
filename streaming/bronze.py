@@ -121,7 +121,7 @@ def start(
         .option("maxOffsetsPerTrigger", max_offsets_per_trigger)  # bounds a batch's memory
         # failOnDataLoss stays true (default): if offsets expired before being read (laptop off
         # longer than Kafka's retention) the query stops loudly. Replay creates new offsets;
-        # it cannot repair expired checkpoint offsets (docs/recovery.md).
+        # it cannot repair expired checkpoint offsets (docs/development.md §5).
         .load()
     )
     writer = (
