@@ -80,7 +80,7 @@ def topics(create: bool) -> None:
 
     admin = AdminClient({"bootstrap.servers": KAFKA})
     if create:  # as the live topic: 3 partitions; kept one day
-        specs = [NewTopic(TOPIC, 3, 1, {"retention.ms": "86400000"}), NewTopic(DLQ, 1, 1)]
+        specs = [NewTopic(TOPIC, 3, 1, config={"retention.ms": "86400000"}), NewTopic(DLQ, 1, 1)]
         for future in admin.create_topics(specs).values():
             future.result()
         return
