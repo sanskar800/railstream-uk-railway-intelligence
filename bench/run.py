@@ -43,6 +43,7 @@ CONTAINERS = {"bronze": "railstream-bench-bronze", "silver": "railstream-bench-s
 KAFKA = "127.0.0.1:19092"
 SAMPLE_EVERY_S = 10
 CAUGHT_UP_MARGIN_S = 60  # silver shows the window's last minute: the end of a feed is quiet
+GOLD_WAIT_S = 1800  # a full gold build takes minutes; never start the run beside one
 BATCH_LINE = re.compile(
     r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ INFO (bronze|silver) batch (\d+): (\d+) rows in "
     r"([\d.]+)s"
@@ -61,9 +62,25 @@ def sh(args: list[str], check: bool = True, quiet: bool = False) -> str:
 # --- live pipeline ---------------------------------------------------------------------------
 
 
+def gold_runs_active() -> int:
+    """build_gold runs queued or running: pausing the DAG does not stop one already started."""
+    active = 0
+    for state in ("queued", "running"):
+        out = sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", "list-runs",
+                  "build_gold", "--state", state, "-o", "json"], quiet=True)  # fmt: skip
+        active += len(json.loads(out[out.find("[") :] if "[" in out else "[]"))
+    return active
+
+
 def pause_live() -> None:
     sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", "pause", "build_gold"])
     sh([*COMPOSE, "--profile", "stream", "stop", "spark-bronze", "spark-silver"])
+    deadline = time.monotonic() + GOLD_WAIT_S
+    while (active := gold_runs_active()) and time.monotonic() < deadline:
+        log.info("waiting for %d gold build(s) to finish", active)
+        time.sleep(20)
+    if active:
+        raise RuntimeError(f"gold build still running after {GOLD_WAIT_S}s")
 
 
 def resume_live() -> None:
@@ -320,8 +337,8 @@ def main() -> None:
     cleanup_lake()  # leftovers of an interrupted run
     try:
         if not args.rehearsal:
+            paused = True  # before pausing: a failure part-way must still resume live
             pause_live()
-            paused = True
             meta["live_paused_at"] = datetime.now(UTC).isoformat()
         topics(create=True)
         start_jobs(memory)

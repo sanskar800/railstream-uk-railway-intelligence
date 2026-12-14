@@ -73,12 +73,12 @@ def render(run: Path) -> str:
         "## Set-up",
         "",
         f"- Run `{meta['run_id']}`, commit `{meta['git_commit']}`, Spark image `{meta['spark_image']}`.",
-        f"- Host: {meta['host_cpus']} CPUs (Oracle Always Free ARM, 2 OCPU / 12 GB); live streaming"
-        " jobs and gold builds paused for the run"
+        f"- Host: {meta['host_cpus']} CPUs (Oracle Always Free ARM, 2 OCPU / 12 GB); "
         + (
-            f" (from {meta['live_paused_at'][:16].replace('T', ' ')} UTC)."
+            "live streaming jobs and gold builds paused for the run (from "
+            f"{meta['live_paused_at'][:16].replace('T', ' ')} UTC)."
             if meta.get("live_paused_at")
-            else "."
+            else "live streaming jobs and gold builds kept running alongside (rehearsal)."
         ),
         f"- Production settings: triggers {meta['triggers']}; bronze at most "
         f"{meta['bronze_max_offsets_per_trigger']:,} offsets and silver at most "

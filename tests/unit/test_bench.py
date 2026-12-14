@@ -126,4 +126,5 @@ def test_report_is_generated_from_the_parquet_files(tmp_path):
     )
     assert "| 560,000 | 720.0 min | 2,500 msg/s | 700 msg/s | 54.0× |" in text
     assert "| silver | 1 | 1,482 / 1,482 | 28.2 / 28.2 / 28.2 s | 53 |" in text
+    assert "paused for the run (from 2026-12-14 21:00 UTC)." in text
     assert report.newest_run(tmp_path) == run
