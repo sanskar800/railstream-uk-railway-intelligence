@@ -48,3 +48,6 @@ reports/
 
 # Frontend dependencies
 node_modules/
+
+# Private interview notes (kept out of the repository)
+*-Interview-Notes.docx
