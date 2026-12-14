@@ -149,6 +149,34 @@ names. Every enriched row records its reference version. Refreshing CORPUS affec
 subsequent processing/replay of current rows; stored revision enrichment is
 immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 
+## 11. Replay benchmark (Day 13, `bench/`)
+
+The streaming path (Kafka → Spark bronze → Spark silver) on the processing VM, fed with captured traffic.
+- **Same production code and settings:** image, 1-minute triggers, batch caps and memory.
+- **Its own data:** topic `bench.trust.movement` and tables `bench_bronze` / `bench_silver`.
+- **The live streaming jobs and gold builds are paused** during the run (the VM cannot hold two copies), so the numbers describe the pipeline alone on 2 OCPUs.
+
+**Scenarios** (`bench/scenarios.py`): each replays its own window of a captured weekday, so no message is sent twice.
+- At 1×, 10× and 50×: 15 minutes of sending each.
+- At full speed: a 12-hour backlog to drain.
+
+**Measures** (`bench/metrics.py`), from a sample every 10 s and the replay's own log of when each frame was sent:
+
+- **Freshness** of a layer at time *t*: *t* minus the send time of the newest message visible in it.
+  - Bronze uses the Kafka produce time it stores (`kafka_ts`).
+  - Silver keeps the original receive time, which the replay log maps to its send time.
+  - p50 and p95 are taken over the samples while the replay is sending. The value at the end of the replay shows whether a backlog built up.
+  - With 1-minute triggers in both jobs, freshness has a floor of roughly one to two trigger intervals plus the batch durations.
+- **Lag:** messages sent but not yet in bronze.
+- **Caught up:**
+  - Bronze holds every sent message.
+  - Silver shows the window's last minute, which tolerates a quiet end of feed.
+  - **Drain** is the time from the end of the replay to silver catching up.
+- **Throughput:** messages of the window per second of wall time, from the start of sending until a layer caught up. **× real time** is the feed duration divided by that time. For the full-speed scenario this is the maximum sustainable rate with production settings.
+- **Micro-batches:** rows and duration per batch, from each job's log line.
+
+Results are written to `results/bench/<run>/*.parquet` with `run.json` (commit, image, settings). `make report` generates `docs/benchmark.md` from them alone.
+
 ## Change log
 
 - v1 (2026-11-05): first definitions.
@@ -164,3 +192,4 @@ immutable. See [silver-design.md](silver-design.md) and ADR-009 for details.
 - 2026-12-11: §6c, one journey and its delay story (`/api/journeys`), on the same rules as §3 and the incidents of §6b.
 - 2026-12-11: §5b, rankings with periods, minimum volume and rank movement.
 - 2026-12-12: §8b, system status thresholds per layer.
+- 2026-12-14: §11, replay benchmark definitions.

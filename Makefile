@@ -4,7 +4,7 @@
 # .env is optional for the local stack: every variable it can set has a local default.
 COMPOSE = docker compose $(if $(wildcard .env),--env-file .env,) -f infra/compose/compose.yaml
 
-.PHONY: naptan-seed serving-journeys serving-full serve public verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
+.PHONY: bench-fetch bench-rehearsal bench report naptan-seed serving-journeys serving-full serve public verify-deploy attribution-check gold-backfill help setup test it tunnel sql dbt dbt-docs lint format replay topics schemas stream stream-logs silver silver-logs load-corpus airflow airflow-logs pull-raw up down ps logs tools stats
 
 help:  ## List targets
 	@uv run python -c "import re; [print(f\"{m[0]:<12} {m[1]}\") for m in re.findall(r\"^([a-z-]+):.*## (.*)$$\", open(\"Makefile\").read(), re.M)]"
@@ -35,6 +35,20 @@ attribution-check:  ## Pattern check of gold vs official delay attribution (file
 
 pull-raw:  ## Copy completed hour files from the capture VM (CAPTURE_HOST in .env)
 	uv run python scripts/pull_raw.py
+
+bench-fetch:  ## Copy the benchmark's captured days to the processing VM (laptop; CAPTURE_HOST, CORE_HOST)
+	uv run python scripts/bench_fetch.py
+
+bench-rehearsal:  ## On the VM: the benchmark procedure in ~10 min on small windows, next to the live jobs
+	uv run python -m bench.run --rehearsal
+
+bench:  ## On the VM: the replay benchmark (~75 min; pauses live streaming and gold builds), in the background
+	mkdir -p data/bench
+	setsid nohup uv run python -m bench.run > data/bench/run.log 2>&1 < /dev/null &
+	@echo "running; follow with: tail -f data/bench/run.log"
+
+report:  ## Write docs/benchmark.md from the newest results/bench/<run>/*.parquet
+	uv run python -m bench.report
 
 lint:  ## Lint and check formatting
 	uv run ruff check .
