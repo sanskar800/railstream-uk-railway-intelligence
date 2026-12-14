@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ingest.replay.replay import Pacer, missing_hours, read_frames, replay
 from ingest.stream.producer import TrustProducer
+from ingest.stream.topics import RAW_TRUST
 
 
 def utc(text: str) -> datetime:
@@ -35,6 +36,7 @@ def main() -> None:
     parser.add_argument("--speed", type=float, default=10, help="N x real time; 0 = no waiting")
     parser.add_argument("--root", type=Path, default=Path("data/raw/trust"))
     parser.add_argument("--kafka", default="127.0.0.1:19092", metavar="BOOTSTRAP")
+    parser.add_argument("--topic", default=RAW_TRUST, help="default: the live topic")
     args = parser.parse_args()
     if args.day:
         start = utc(args.day)
@@ -57,7 +59,7 @@ def main() -> None:
     if missing:
         log.error("missing capture hour(s): %s; replay has not started", missing)
         raise SystemExit(1)
-    producer = TrustProducer.connect(args.kafka, source="replay")
+    producer = TrustProducer.connect(args.kafka, source="replay", topic=args.topic)
     log.info("replaying %s .. %s from %s at %s", start.isoformat(), end.isoformat(), args.root,
              f"{args.speed:g}x" if args.speed else "max speed")  # fmt: skip
     stats = None

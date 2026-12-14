@@ -262,6 +262,7 @@ def main():
     parser.add_argument("--max-rows-per-batch", type=int, default=200_000)
     parser.add_argument("--trigger", default="1 minute")
     parser.add_argument("--available-now", action="store_true")
+    parser.add_argument("--dlq-topic", default="dlq.trust.movement")  # the benchmark uses its own
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     spark = build_session("silver_trust_movement")
@@ -280,6 +281,7 @@ def main():
             bid,
             namespace=args.namespace,
             reference_table=args.reference_table,
+            dlq_topic=args.dlq_topic,
         )
     )
     writer = (

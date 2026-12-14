@@ -65,10 +65,10 @@ class TrustProducer:
         self.lock = threading.Lock()
 
     @classmethod
-    def connect(cls, bootstrap: str, source: str) -> TrustProducer:
+    def connect(cls, bootstrap: str, source: str, topic: str = RAW_TRUST) -> TrustProducer:
         from confluent_kafka import Producer
 
-        return cls(Producer(producer_config(bootstrap, f"railstream-{source}")), source)
+        return cls(Producer(producer_config(bootstrap, f"railstream-{source}")), source, topic)
 
     def send(self, received_at: datetime, messages: list[dict], block: bool = False) -> int:
         """Queue the messages of one frame and return how many were queued.

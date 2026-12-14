@@ -115,8 +115,10 @@ def replay(
     pacer: Pacer,
     stop: Callable[[], bool] = lambda: False,
     progress_every_s: float = 30,
+    on_frame: Callable[[Frame, int], None] | None = None,
 ) -> ReplayStats:
-    """Send frames through `producer` (a TrustProducer) at the pacer's speed until done or stop."""
+    """Send frames through `producer` (a TrustProducer) at the pacer's speed until done or stop.
+    `on_frame(frame, messages)` runs after each frame is queued (the benchmark records when)."""
     stats = ReplayStats()
     next_progress = time.monotonic() + progress_every_s
     for frame in frames:
@@ -130,6 +132,8 @@ def replay(
             stats.unparseable += 1
             continue
         producer.send(frame.received_at, messages, block=True)
+        if on_frame:
+            on_frame(frame, len(messages))
         stats.frames += 1
         stats.messages += len(messages)
         stats.first = stats.first or frame.received_at
