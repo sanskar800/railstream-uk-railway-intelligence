@@ -62,8 +62,12 @@ def sh(args: list[str], check: bool = True, quiet: bool = False) -> str:
 # --- live pipeline ---------------------------------------------------------------------------
 
 
+def gold_schedule(action: str) -> None:
+    sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", action, "build_gold"])
+
+
 def gold_runs_active() -> int:
-    """build_gold runs queued or running: pausing the DAG does not stop one already started."""
+    """build_gold runs queued or running."""
     active = 0
     for state in ("queued", "running"):
         out = sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", "list-runs",
@@ -73,19 +77,30 @@ def gold_runs_active() -> int:
 
 
 def pause_live() -> None:
-    sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", "pause", "build_gold"])
-    sh([*COMPOSE, "--profile", "stream", "stop", "spark-bronze", "spark-silver"])
+    """Pause gold builds between two runs, then stop the live streams.
+
+    A paused DAG starts no further tasks, even in a run already under way: that run then never
+    ends (findings F51). So wait for idle first, pause, and check that no run slipped in between.
+    Live streaming stops last: a failed wait costs it nothing.
+    """
     deadline = time.monotonic() + GOLD_WAIT_S
-    while (active := gold_runs_active()) and time.monotonic() < deadline:
-        log.info("waiting for %d gold build(s) to finish", active)
-        time.sleep(20)
-    if active:
-        raise RuntimeError(f"gold build still running after {GOLD_WAIT_S}s")
+    while time.monotonic() < deadline:
+        if active := gold_runs_active():
+            log.info("waiting for %d gold build(s) to finish", active)
+            time.sleep(20)
+            continue
+        gold_schedule("pause")
+        if not gold_runs_active():
+            sh([*COMPOSE, "--profile", "stream", "stop", "spark-bronze", "spark-silver"])
+            return
+        log.info("a gold build started just before the pause: letting it finish")
+        gold_schedule("unpause")
+    raise RuntimeError(f"no gap between gold builds in {GOLD_WAIT_S}s")
 
 
 def resume_live() -> None:
     sh([*COMPOSE, "--profile", "stream", "up", "-d", "spark-bronze", "spark-silver"])
-    sh(["docker", "exec", "railstream-airflow-1", "airflow", "dags", "unpause", "build_gold"])
+    gold_schedule("unpause")
 
 
 # --- benchmark resources ---------------------------------------------------------------------

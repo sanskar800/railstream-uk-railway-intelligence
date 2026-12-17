@@ -57,7 +57,7 @@ TBD: the replay benchmark (`bench/`, method in [metrics.md §11](docs/metrics.md
 
 ## What went wrong, and what it taught
 
-The [findings log](docs/findings.md) records 50 observations. A few that changed the design:
+The [findings log](docs/findings.md) records 51 observations. A few that changed the design:
 
 - **Two bridges on one durable subscription silently split the feed in half** (F6): exactly one bridge may run.
 - **The disk filled** with copy-on-write churn from silver's MERGE; merge-on-read and per-table retention fixed it, and the separate capture VM meant nothing was lost (F28).
@@ -79,7 +79,7 @@ The [findings log](docs/findings.md) records 50 observations. A few that changed
 | `bench/` | Replay benchmark and report generator |
 | `infra/` | Compose stack, Dockerfiles, VM setup, systemd units, Caddy |
 | `contracts/` | JSON Schema data contracts |
-| `tests/` | 315 unit and 6 integration tests (plus 27 web tests in `web/`) |
+| `tests/` | 318 unit and 6 integration tests (plus 27 web tests in `web/`) |
 
 ## Running it
 

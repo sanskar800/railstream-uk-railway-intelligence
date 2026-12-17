@@ -5,7 +5,9 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from bench import metrics, report
+import pytest
+
+from bench import metrics, report, run
 from bench.run import BATCH_LINE, write_parquet
 from bench.scenarios import PLAN, REHEARSAL, days_needed, total_minutes
 
@@ -128,3 +130,42 @@ def test_report_is_generated_from_the_parquet_files(tmp_path):
     assert "| silver | 1 | 1,482 / 1,482 | 28.2 / 28.2 / 28.2 s | 53 |" in text
     assert "paused for the run (from 2026-12-14 21:00 UTC)." in text
     assert report.newest_run(tmp_path) == run
+
+
+def pausing(monkeypatch, active: list[int]) -> list[str]:
+    """Run pause_live with gold_runs_active answering `active` in turn; return what it did."""
+    did: list[str] = []
+    answers = iter(active)
+    monkeypatch.setattr(run, "gold_runs_active", lambda: next(answers))
+    monkeypatch.setattr(run, "gold_schedule", did.append)
+    monkeypatch.setattr(run, "sh", lambda args, **_: did.append("stop streams"))
+    monkeypatch.setattr(run.time, "sleep", lambda s: did.append("wait"))
+    run.pause_live()
+    return did
+
+
+def test_pause_waits_for_the_running_gold_build_before_pausing(monkeypatch):
+    # Pausing first would freeze the build's next task, and the wait would never end (F51).
+    assert pausing(monkeypatch, [1, 1, 0, 0]) == ["wait", "wait", "pause", "stop streams"]
+
+
+def test_pause_lets_a_build_that_slipped_in_finish(monkeypatch):
+    assert pausing(monkeypatch, [0, 1, 1, 0, 0]) == [
+        "pause",
+        "unpause",
+        "wait",
+        "pause",
+        "stop streams",
+    ]
+
+
+def test_pause_gives_up_without_stopping_the_streams(monkeypatch):
+    did: list[str] = []
+    clock = iter(range(0, 10**6, 600))
+    monkeypatch.setattr(run, "gold_runs_active", lambda: 1)
+    monkeypatch.setattr(run, "sh", lambda args, **_: did.append("stop streams"))
+    monkeypatch.setattr(run.time, "sleep", lambda s: None)
+    monkeypatch.setattr(run.time, "monotonic", lambda: next(clock))
+    with pytest.raises(RuntimeError, match="no gap between gold builds"):
+        run.pause_live()
+    assert did == []

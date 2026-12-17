@@ -642,3 +642,12 @@ ADR-020 moved the API's gold reads from Iceberg to a local DuckDB copy written a
   - Comparing old and new on real data found one real difference. A place's name was picked arbitrarily when it changed over time (`THORNTON` against `GLENROTHES WITH THORNTON`), which moved a few tied ranks by one. It now takes the latest day's name.
 - Evidence: comparison and timing output from the VM, 2026-12-13 16:00–16:35 UTC.
 
+## F51. Pausing an Airflow DAG freezes the run already under way, so the first benchmark never started (2026-12-14)
+
+The replay benchmark started at 21:00:00 UTC, paused `build_gold` at 21:00:49, stopped the live streams and waited for the running build to end. It gave up after 30 minutes without replaying anything.
+
+- **Cause:** a paused DAG starts no further tasks, also in a run that has already begun. In the 21:00 run `silver_freshness` (ended 21:00:42) and `dbt_build` (ended 21:05:29) succeeded, but `publish_serving` was never scheduled, so the run stayed "running" until the DAG was unpaused at 21:31, when the task was skipped. The wait could never end: the script was waiting for what its own pause had frozen.
+- **Effect:** live streaming was stopped for about 30 minutes and one serving copy was not published. The clean-up resumed streaming and the builds by itself and left no benchmark topics or tables.
+- **Fix:** wait for idle first, then pause, then check that no build slipped in between (if one did, unpause and wait again). The live streams stop last, so a failed wait no longer costs them anything.
+- **Lesson:** the rehearsal ran beside the live jobs and skipped the pause, so the one step that touches production was the one never tried. Unit tests now cover the order.
+- Evidence: `data/bench/run.log` and the Airflow task states of `scheduled__2026-12-14T21:00:00+00:00` on the processing VM.

@@ -111,7 +111,7 @@ Take the window from the data (the last offset and row that landed), not from th
 | Command | What | Needs |
 |---|---|---|
 | `make lint` | ruff check and format check | nothing |
-| `make test` | 315 unit tests (pure Python; DuckDB in memory for the SQL) | nothing |
+| `make test` | 318 unit tests (pure Python; DuckDB in memory for the SQL) | nothing |
 | `cd web && npm test` | 27 web unit tests (vitest) | Node |
 | `make it` | 6 integration tests against the local stack: bronze exactly-once and SIGKILL tests, silver corrections and watermark, CORPUS workflow, Iceberg maintenance | `make up`, `make stream`, `make airflow` |
 | `make dbt ARGS="build"` | 40 dbt tests incl. the golden day and reconciliation tests | the stack |
@@ -127,5 +127,5 @@ The replay benchmark (`bench/`, definitions in [metrics.md §11](metrics.md#11-r
 
 1. Laptop: `make bench-fetch` copies the needed archive days to the processing VM.
 2. VM: `make bench-rehearsal` runs the procedure on small windows beside the live jobs (~10 min; output in `results/_scratch/`).
-3. VM: `make bench` pauses live streaming and gold builds (waiting for an in-flight build), runs the scenarios (~75 min), then resumes live and removes every bench topic, table and checkpoint, even after a failure.
+3. VM: `make bench` waits for a gap between gold builds, pauses them and live streaming, runs the scenarios (~75 min), then resumes live and removes every bench topic, table and checkpoint, even after a failure.
 4. Laptop: copy `results/bench/<run>/` back, then `make report` writes [benchmark.md](benchmark.md).
