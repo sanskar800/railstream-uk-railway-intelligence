@@ -51,3 +51,6 @@ node_modules/
 
 # Private interview notes (kept out of the repository)
 *-Interview-Notes.docx
+
+# Drafts for articles and posts (published elsewhere, not part of the project)
+drafts/
