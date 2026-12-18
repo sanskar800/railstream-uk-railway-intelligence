@@ -198,7 +198,7 @@ def update_readme(path: Path, block: str) -> bool:
         return False
     head, rest = text.split(README_START, 1)
     tail = rest.split(README_END, 1)[1]
-    path.write_text(head + block + tail, encoding="utf-8")
+    path.write_text(head + block + tail, encoding="utf-8", newline="\n")
     return True
 
 
@@ -208,7 +208,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "benchmark.md")
     args = parser.parse_args()
     run = args.run or newest_run()
-    args.out.write_text(render(run), encoding="utf-8")
+    args.out.write_text(render(run), encoding="utf-8", newline="\n")
     print(f"wrote {args.out} from {run}")
     if update_readme(ROOT / "README.md", summary(run)):
         print("updated the README's benchmark section")
