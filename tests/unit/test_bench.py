@@ -110,7 +110,11 @@ def test_report_is_generated_from_the_parquet_files(tmp_path):
         run / "scenarios.parquet",
     )  # fmt: skip
     write_parquet(
-        [{"job": "silver", "logged_at": T0, "batch_id": 1, "rows": 1482, "duration_s": 28.2}],
+        [  # 675,000 messages sent: bronze logs each once, silver twice (two branches, F19)
+            {"job": "bronze", "logged_at": T0, "batch_id": 1, "rows": 675000, "duration_s": 50.0},
+            {"job": "silver", "logged_at": T0, "batch_id": 1, "rows": 700000, "duration_s": 200.0},
+            {"job": "silver", "logged_at": T0, "batch_id": 2, "rows": 650000, "duration_s": 300.0},
+        ],
         run / "batches.parquet",
     )
     plan = [{"name": "10x"}, {"name": "max"}]
@@ -127,9 +131,20 @@ def test_report_is_generated_from_the_parquet_files(tmp_path):
         in text
     )
     assert "| 560,000 | 720.0 min | 2,500 msg/s | 700 msg/s | 54.0× |" in text
-    assert "| silver | 1 | 1,482 / 1,482 | 28.2 / 28.2 / 28.2 s | 53 |" in text
+    assert "| bronze | 1 | 675,000 / 675,000 | 50.0 / 50.0 / 50.0 s | 13,500 |" in text
+    assert "| silver | 2 | 337,500 / 350,000 | 250.0 / 295.0 / 300.0 s | 1,350 |" in text
+    assert "silver: Spark counted 1,350,000 input rows for 675,000 messages sent" in text
+    assert "bronze: Spark counted" not in text
     assert "paused for the run (from 2026-12-14 21:00 UTC)." in text
     assert report.newest_run(tmp_path) == run
+
+    block = report.summary(run)
+    assert "| 10× real time | 128 | 35 s / 62 s | 95 s / 2.3 min | 75 s after the replay |" in block
+    assert "silver 700 msg/s, 54× real time." in block
+    readme = tmp_path / "README.md"
+    readme.write_text("# X\n\n<!-- bench:start -->\nTBD\n<!-- bench:end -->\n\n## Next\n")
+    assert report.update_readme(readme, block)
+    assert "TBD" not in readme.read_text() and readme.read_text().endswith("\n\n## Next\n")
 
 
 def pausing(monkeypatch, active: list[int]) -> list[str]:
