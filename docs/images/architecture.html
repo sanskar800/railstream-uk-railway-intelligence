@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#fff}
+svg{display:block;font-family:"Segoe UI",Arial,sans-serif}
+.panel{fill:#F5F7FA;stroke:#C9D3DF;stroke-width:2}
+.ptitle{font-size:20px;font-weight:600;fill:#1F4D78}
+.psub{font-size:15px;fill:#5A6B7D}
+.box{fill:#fff;stroke:#2E74B5;stroke-width:2}
+.lake{fill:#EAF1FB;stroke:#2E74B5;stroke-width:2}
+.ext{fill:#fff;stroke:#7A8899;stroke-width:2;stroke-dasharray:6 5}
+.h{font-size:19px;font-weight:600;fill:#1B2733;text-anchor:middle}
+.s{font-size:14.5px;fill:#4A5A6B;text-anchor:middle}
+.a{stroke:#33475B;stroke-width:2.2;fill:none;marker-end:url(#arr)}
+.d{stroke:#2E74B5;stroke-width:2.2;fill:none;stroke-dasharray:7 6;marker-end:url(#arrb)}
+.lbl{font-size:13.5px;fill:#33475B}
+.lblb{font-size:13.5px;fill:#2E74B5}
+</style></head><body>
+<svg width="1600" height="900" viewBox="0 0 1600 900">
+<defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#33475B"/></marker>
+<marker id="arrb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E74B5"/></marker>
+</defs>
+
+<text x="40" y="58" style="font-size:30px;font-weight:700;fill:#1B2733">RailStream: how a train movement becomes an answer</text>
+<text x="40" y="90" style="font-size:17px;fill:#5A6B7D">Two Oracle Cloud Always Free servers · £0 a month · everything after capture can be rebuilt from the raw archive</text>
+
+<!-- source -->
+<rect class="ext" x="40" y="225" width="200" height="120" rx="10"/>
+<text class="h" x="140" y="265">Open rail data feed</text>
+<text class="s" x="140" y="290">TRUST train movements</text>
+<text class="s" x="140" y="312">~850,000 messages a day</text>
+<text class="s" x="140" y="334">held 5 min, no replay</text>
+
+<!-- capture panel -->
+<rect class="panel" x="275" y="140" width="350" height="440" rx="14"/>
+<text class="ptitle" x="295" y="172">Capture server</text>
+<text class="psub" x="295" y="194">1 GB RAM · does only this</text>
+<rect class="box" x="305" y="225" width="290" height="120" rx="10"/>
+<text class="h" x="450" y="265">Capture bridge</text>
+<text class="s" x="450" y="290">writes to disk (fsync),</text>
+<text class="s" x="450" y="312">then acknowledges</text>
+<text class="s" x="450" y="334">watchdog restarts it if silent</text>
+<rect class="box" x="305" y="420" width="290" height="120" rx="10"/>
+<text class="h" x="450" y="462">Raw archive</text>
+<text class="s" x="450" y="488">the source of truth</text>
+<text class="s" x="450" y="510">one file per hour</text>
+
+<rect class="ext" x="305" y="640" width="290" height="90" rx="10"/>
+<text class="h" x="450" y="678">Object Storage</text>
+<text class="s" x="450" y="702">hourly backup of the archive</text>
+
+<!-- processing panel -->
+<rect class="panel" x="670" y="140" width="890" height="620" rx="14"/>
+<text class="ptitle" x="690" y="172">Processing server</text>
+<text class="psub" x="690" y="194">2 ARM CPUs · 12 GB RAM · Docker Compose</text>
+
+<rect class="box" x="705" y="225" width="240" height="120" rx="10"/>
+<text class="h" x="825" y="265">Kafka (Redpanda)</text>
+<text class="s" x="825" y="290">keyed by train,</text>
+<text class="s" x="825" y="312">so each train stays in order</text>
+
+<rect class="box" x="1010" y="225" width="240" height="120" rx="10"/>
+<text class="h" x="1130" y="265">Spark: bronze</text>
+<text class="s" x="1130" y="290">every message, untouched</text>
+<text class="s" x="1130" y="312">once a minute</text>
+
+<rect class="box" x="1305" y="225" width="225" height="120" rx="10"/>
+<text class="h" x="1417" y="265">Spark: silver</text>
+<text class="s" x="1417" y="290">validated, de-duplicated,</text>
+<text class="s" x="1417" y="312">corrections applied</text>
+
+<rect class="lake" x="705" y="415" width="825" height="110" rx="10"/>
+<text class="h" x="1117" y="457">Apache Iceberg tables: bronze · silver · gold</text>
+<text class="s" x="1117" y="485">Lakekeeper catalog · SeaweedFS object storage · compacted nightly</text>
+
+<rect class="box" x="705" y="600" width="185" height="120" rx="10"/>
+<text class="h" x="797" y="640">Gold (dbt)</text>
+<text class="s" x="797" y="665">DuckDB, every 15 min,</text>
+<text class="s" x="797" y="687">run by Airflow</text>
+
+<rect class="box" x="918" y="600" width="185" height="120" rx="10"/>
+<text class="h" x="1010" y="640">Serving copy</text>
+<text class="s" x="1010" y="665">local DuckDB file,</text>
+<text class="s" x="1010" y="687">15-50× faster pages</text>
+
+<rect class="box" x="1131" y="600" width="185" height="120" rx="10"/>
+<text class="h" x="1223" y="640">API + web app</text>
+<text class="s" x="1223" y="665">FastAPI · React</text>
+<text class="s" x="1223" y="687">map, journeys, status</text>
+
+<rect class="box" x="1345" y="600" width="185" height="120" rx="10"/>
+<text class="h" x="1437" y="640">Caddy</text>
+<text class="s" x="1437" y="665">HTTPS</text>
+
+<rect class="ext" x="1295" y="800" width="285" height="70" rx="10"/>
+<text class="h" x="1437" y="842">railstream-gb.duckdns.org</text>
+
+<!-- arrows -->
+<path class="a" d="M240,285 L303,285"/>
+<path class="a" d="M450,345 L450,418"/>
+<path class="a" d="M450,540 L450,638"/>
+<path class="a" d="M595,270 L703,270"/>
+<text class="lbl" x="606" y="243">private</text>
+<text class="lbl" x="606" y="260">network</text>
+<path class="d" d="M595,480 L650,480 L650,320 L703,320"/>
+<text class="lblb" x="545" y="574" style="text-anchor:start"></text>
+<text class="lblb" x="612" y="410" transform="rotate(-90 612 410)" style="text-anchor:middle">replay after outages</text>
+<path class="a" d="M945,285 L1008,285"/>
+<path class="a" d="M1250,285 L1303,285"/>
+<path class="a" d="M1130,345 L1130,413"/>
+<path class="a" d="M1417,345 L1417,413"/>
+<path class="a" d="M797,525 L797,598"/>
+<path class="a" d="M890,660 L916,660"/>
+<path class="a" d="M1103,660 L1129,660"/>
+<path class="a" d="M1316,660 L1343,660"/>
+<path class="a" d="M1437,720 L1437,798"/>
+</svg>
+</body></html>

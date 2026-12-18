@@ -6,6 +6,10 @@ Runs 24/7 on two Oracle Cloud **Always Free** VMs for £0.
 
 > Unofficial, independent project. Not affiliated with or endorsed by Network Rail.
 
+![Knock-on map for 18 November 2026: one late train at Birmingham New Street at 16:57, then 52 more trains delayed behind it](docs/images/map-knock-on.png)
+
+*18 Nov 2026, 16:57: 1M98 lost 7 minutes at Birmingham New Street, and 52 more trains lost time there behind it (494 minutes of knock-on delay). Map © OpenStreetMap contributors.*
+
 ## What it answers
 
 Written for a route control manager ([brief](docs/brief.md)):
@@ -18,13 +22,9 @@ Written for a route control manager ([brief](docs/brief.md)):
 
 ## Architecture
 
-```
-Network Rail TRUST (STOMP)
-  └─► capture VM: durable subscription → raw archive on disk (fsync, then ACK) → hourly backup
-        └─► processing VM: Redpanda (Kafka) → Spark bronze → Spark silver → Iceberg (SeaweedFS + Lakekeeper)
-              → Airflow: dbt-duckdb gold every 15 min, nightly compaction, quality checks
-              → FastAPI + React (DuckDB serving copies) → Caddy HTTPS → public
-```
+![RailStream architecture: a 1 GB capture server writes the raw archive and publishes to Kafka on a 12 GB processing server, where Spark builds bronze and silver Iceberg tables, dbt builds gold every 15 minutes, and FastAPI and React serve the site through Caddy](docs/images/architecture.png)
+
+(Diagram source: [docs/images/architecture.html](docs/images/architecture.html).)
 
 | Layer | Technology | What it guarantees |
 |---|---|---|
