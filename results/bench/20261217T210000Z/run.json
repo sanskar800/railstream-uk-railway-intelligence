@@ -1,0 +1,47 @@
+{
+  "run_id": "20261217T210000Z",
+  "rehearsal": false,
+  "days": [
+    "2026-12-08",
+    "2026-12-09"
+  ],
+  "plan": [
+    {
+      "name": "1x",
+      "start": "2026-12-09 08:00:00+00:00",
+      "end": "2026-12-09 08:15:00+00:00",
+      "speed": 1,
+      "drain_timeout_s": 600
+    },
+    {
+      "name": "10x",
+      "start": "2026-12-09 08:15:00+00:00",
+      "end": "2026-12-09 10:45:00+00:00",
+      "speed": 10,
+      "drain_timeout_s": 600
+    },
+    {
+      "name": "50x",
+      "start": "2026-12-09 10:45:00+00:00",
+      "end": "2026-12-09 23:15:00+00:00",
+      "speed": 50,
+      "drain_timeout_s": 1200
+    },
+    {
+      "name": "max",
+      "start": "2026-12-08 06:00:00+00:00",
+      "end": "2026-12-08 18:00:00+00:00",
+      "speed": 0,
+      "drain_timeout_s": 2400
+    }
+  ],
+  "git_commit": "705a712",
+  "host_cpus": 2,
+  "spark_image": "d74e529f6577",
+  "triggers": "1 minute (bronze and silver, as live)",
+  "bronze_max_offsets_per_trigger": 200000,
+  "silver_max_rows_per_batch": 200000,
+  "live_paused_at": "2026-12-17T21:08:51.565001+00:00",
+  "batches": 101,
+  "finished_at": "2026-12-17T22:06:20.330282+00:00"
+}

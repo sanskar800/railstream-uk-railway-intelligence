@@ -651,3 +651,15 @@ The replay benchmark started at 21:00:00 UTC, paused `build_gold` at 21:00:49, s
 - **Fix:** wait for idle first, then pause, then check that no build slipped in between (if one did, unpause and wait again). The live streams stop last, so a failed wait no longer costs them anything.
 - **Lesson:** the rehearsal ran beside the live jobs and skipped the pause, so the one step that touches production was the one never tried. Unit tests now cover the order.
 - Evidence: `data/bench/run.log` and the Airflow task states of `scheduled__2026-12-14T21:00:00+00:00` on the processing VM.
+
+## F52. Replay benchmark: silver keeps up at 50x real time with p95 under 3 minutes; the 1-minute triggers, not the CPUs, set freshness (2026-12-17)
+
+The first complete run (`make bench`, 21:08-22:06 UTC, live paused; report `docs/benchmark.md`, data `results/bench/20261217T210000Z/`), on the 2-CPU processing VM with the production settings:
+
+- **Freshness does not depend on load up to 50x.** Bronze p50 31 s / p95 58-59 s at 1x, 10x and 50x: an event waits on average half a 1-minute trigger, at most one. Silver p50 100-125 s / p95 2.1-2.6 min: two triggers in a row (bronze, then silver) plus silver's own batch. At 50x (608 messages/s offered, about 42x the busiest real hour of ~14.6/s) silver still caught up 2.1 min after the replay ended.
+- **Capacity:** a 12-hour backlog (550,660 messages) sent at once was taken in by bronze at 3,172 messages/s and by silver at 1,312 messages/s, 103x real time: a whole day (~850,000 messages) would pass through silver in about 11 minutes. Bronze batches took 2.3 s median; silver 15.1 s median and 198.9 s for its largest batch (350,662 messages: the 200,000-row limit is soft because whole files are read).
+- **Counting check:** bronze logged exactly the 1,226,146 messages sent; silver logged exactly twice as many input rows (2,452,292), because its query reads bronze in two branches (F19). The report halves silver's counts only when that equality holds.
+- **Against the brief:** the target "an event appears in gold within 5 minutes at p95" is **not met**. Silver is there in under 3 minutes, but gold is rebuilt every 15 minutes and a build takes 3-6 minutes, so the status page's end-to-end age reads 9-14 minutes when checked. Meeting it would need gold built more often or incrementally, against the 2 CPUs that silver and the API share; the freshness that matters to a controller is shown on every page instead.
+- **Live data:** nothing was lost while live was paused: bronze and the archive agree hour by hour for 20:00-23:00 UTC (117,516 messages; offsets contiguous in every partition).
+- Evidence: `results/bench/20261217T210000Z/`, `data/bench/run.log` on the processing VM, the reconciliation queries above (2026-12-18).
+

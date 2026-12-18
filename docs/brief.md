@@ -20,7 +20,7 @@ Q5 is not an afterthought: a controller acting on a stale screen is worse off th
 
 ## Freshness
 
-- **Target:** an event that happens on the railway appears in the gold tables within **5 minutes at p95**. *(Target, not a measured result; measured on Day 13.)*
+- **Target:** an event that happens on the railway appears in the gold tables within **5 minutes at p95**. *(Measured 2026-12-17, findings F52: silver p95 2.1-2.6 min up to 50x real time, but gold is rebuilt every 15 minutes, so end to end read 9-14 minutes: not met.)*
 - **Why minutes, not seconds:** TRUST itself delivers events about 23 s after they happen at the median and 92 s at p95 (findings F2), and rounds to whole minutes. A seconds-level target would be fiction.
 - **Why minutes, not hours:** decisions about holding or re-routing trains are made within the hour; an hourly batch would arrive after the decision.
 
